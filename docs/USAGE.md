@@ -29,14 +29,28 @@ Open settings via the **gear icon** in the popup footer. Settings are persisted 
 - **Alerts**: enable danger notifications, notify after (s) (default 30s, range 5-600s)
 - **System monitor command**: executable to launch (default "cosmic-monitor")
 
+## Alerts
+
+When a metric reaches **Danger** level and stays there for the configured duration (default 30s), a desktop notification fires once per metric. Alerts re-arm only after the metric returns to **Ok** level. This prevents notification spam during sustained high load while ensuring you're alerted to persistent problems.
+
+**How it works:**
+1. User enables "Danger notifications" in settings.
+2. Each metric (CPU, Memory, Disk, Temperature) has its own alert state machine.
+3. When a metric enters Danger and stays there for `Notify after (s)` seconds, one notification fires.
+4. Continuing at Danger does not fire again.
+5. If the metric drops to Warn or Ok, the timer resets.
+6. Returning to Ok re-arms the alert for future Danger events.
+
+**Example:** CPU at 92% (Danger). After 30s, a notification "CPU at 92%" appears once. CPU stays high; no more notifications. CPU drops to 65% (Ok), then spikes back to 93% — the alert fires again after 30s.
+
 ## Troubleshooting
 
 | Issue | Solution |
 |-------|----------|
-| **System Monitor button opens this applet instead** | Binary name collision: this applet is currently `cosmic-monitor`, but default monitor_cmd setting also uses that name. Workaround: reinstall after v0.2 (renamed to `cosmic-ext-applet-monitor`), or set System Monitor Command to a different monitor (e.g., `gnome-system-monitor`, `observatory`). |
+| **Old 0.1 binary still present** | If upgrading from 0.1, the old binary at `/usr/local/bin/cosmic-monitor` may still run. Remove it: `sudo rm /usr/local/bin/cosmic-monitor`. |
 | **Text stacked vertically / only "CPU" visible** | Applet window stuck at icon size. Fix lives in `view()`: `applet.autosize_window(..)` + `Wrapping::None`. Rebuild (`cargo build --release`), reinstall, then `killall cosmic-panel`. |
 | **Applet not listed** | Ensure `.desktop` file is in `/usr/local/share/applications/`. Check with `ls -la /usr/local/share/applications/dev.zanemy.CosmicMonitor.desktop`. Run `killall cosmic-panel` to force a refresh. |
-| **Applet crashes or won't load** | Run outside panel for debug logs: `RUST_LOG=debug cosmic-monitor`. Attach output to bug reports. |
+| **Applet crashes or won't load** | Run outside panel for debug logs: `RUST_LOG=debug cosmic-ext-applet-monitor`. Attach output to bug reports. |
 | **Temperature shows 0°C** | No temperature sensors are exposed by sysinfo. Check with `ls /sys/class/hwmon/*/temp*_input` or `sensors` (lm-sensors package). |
 | **Icon blank (Disk, Temp, Network)** | Theme lacks `drive-harddisk-symbolic`, `temperature-symbolic`, `network-receive-symbolic`, or `network-transmit-symbolic`. Install a full icon theme: `sudo apt install adwaita-icon-theme`. |
 

@@ -988,6 +988,7 @@ dependencies = [
  "libcosmic",
  "serde",
  "sysinfo",
+ "zbus 6.6.0",
 ]
 
 [[package]]

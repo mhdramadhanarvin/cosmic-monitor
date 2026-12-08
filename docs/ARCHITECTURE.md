@@ -1,6 +1,6 @@
 # Architecture
 
-cosmic-monitor is a single-file COSMIC panel applet (Rust + libcosmic). This document describes the structure and how to extend it.
+cosmic-ext-applet-monitor is a single-file COSMIC panel applet (Rust + libcosmic). This document describes the structure and how to extend it.
 
 ## Data Flow
 
@@ -38,6 +38,7 @@ In view(), compute mem %, disk %, temp max from sys/disks/comps
 | `config` | `Config` | Current config (thresholds, visibility toggles, refresh rate) |
 | `cfg_handler` | `Option<cosmic_config::Config>` | File handle for persistent config storage |
 | `show_settings` | `bool` | Whether settings panel is visible in popup |
+| `alerts` | `[Alert; 4]` | Alert state for CPU, Memory, Disk, Temperature (index 0–3) |
 
 ## Message Enum
 
@@ -93,6 +94,8 @@ Color mapping (`tint` function):
 | `bar(pct, level)` | `Element` | Progress bar with level-based color |
 | `cpu_icon()` | `cosmic::widget::icon::Handle` | CPU icon from bundled SVG `res/cpu-symbolic.svg` |
 | `mem_icon()` | `cosmic::widget::icon::Handle` | Memory icon from bundled SVG `res/memory-symbolic.svg` |
+| `alert_step(alert, level, now, after)` | `bool` | State machine: if level == Danger and now - since >= after, fire (return true) and set fired flag; reset on Ok; re-arm only after Ok transition. Tested in `alert_step_test`. |
+| `notify(summary)` | `Task<cosmic::Action<Message>>` | Fire D-Bus notification via org.freedesktop.Notifications with given summary; async, errors logged to stderr. |
 
 ## Panel Layout
 
@@ -171,7 +174,7 @@ When `state.show_settings` is true, the popup displays a scrollable settings pan
 - **Panel section**: togglers for Show CPU/memory/disk/temperature/network, Compact mode, and spin button for Refresh (s)
 - **Thresholds section**: spin buttons for Usage warn/danger %, Temp warn/danger °C (all in range 0-100 or 0-150, step 5.0)
 - **Alerts section**: toggler for Danger notifications, spin button for Notify after (s) (range 5-600, step 5)
-- **System monitor command section**: text input for monitor_cmd (placeholder "cosmic-monitor")
+- **System monitor command section**: text input for monitor_cmd (placeholder "cosmic-monitor"; System76's default monitor, not this applet's binary name)
 
 Each toggler/spin button sends `Message::SetConfig(Config)` via closures that clone the config, modify one field, and validate (pct_danger >= pct_warn, temp_danger >= temp_warn, interval_secs ∈ [1,10]). Persistence is automatic via the config watcher subscription.
 
@@ -239,6 +242,6 @@ Run: `cargo test`.
 
 `res/dev.zanemy.CosmicMonitor.desktop`:
 - App ID: `dev.zanemy.CosmicMonitor`
-- Binary name: `cosmic-monitor`
+- Binary name: `cosmic-ext-applet-monitor`
 - Keywords: COSMIC, Applet, CPU, Memory, Disk, Temperature, Network, Monitor
 - Marked for panel discovery: `X-CosmicApplet=true`

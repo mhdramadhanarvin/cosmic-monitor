@@ -47,6 +47,7 @@ impl Default for Config {
             compact: false,
             notify: true,
             notify_after_secs: 30,
+            // COSMIC System Monitor (System76), not this applet
             monitor_cmd: "cosmic-monitor".to_string(),
         }
     }
@@ -71,6 +72,7 @@ struct App {
     config: Config,
     cfg_handler: Option<cosmic_config::Config>,
     show_settings: bool,
+    alerts: [Alert; 4],
 }
 
 #[derive(Debug, Clone)]
@@ -270,6 +272,7 @@ impl cosmic::Application for App {
             config,
             cfg_handler,
             show_settings: false,
+            alerts: Default::default(),
         };
         (app, Task::none())
     }
@@ -359,6 +362,51 @@ impl cosmic::Application for App {
                     });
                 self.rx_rate = (rx as f64 / secs) as u64;
                 self.tx_rate = (tx as f64 / secs) as u64;
+
+                // Check alert conditions and collect notify tasks
+                let now = Instant::now();
+                let after = Duration::from_secs(self.config.notify_after_secs.max(1));
+                let mut notify_tasks = Vec::new();
+
+                if self.config.notify {
+                    // CPU alert
+                    let cpu_level =
+                        level(self.cpu_pct, self.config.pct_warn, self.config.pct_danger);
+                    if alert_step(&mut self.alerts[0], cpu_level, now, after) {
+                        notify_tasks.push(notify(format!("CPU at {:.0}%", self.cpu_pct)));
+                    }
+
+                    // Memory alert
+                    let mem_level =
+                        level(self.mem_pct, self.config.pct_warn, self.config.pct_danger);
+                    if alert_step(&mut self.alerts[1], mem_level, now, after) {
+                        notify_tasks.push(notify(format!("Memory at {:.0}%", self.mem_pct)));
+                    }
+
+                    // Disk alert
+                    let disk_level =
+                        level(self.disk_pct, self.config.pct_warn, self.config.pct_danger);
+                    if alert_step(&mut self.alerts[2], disk_level, now, after) {
+                        notify_tasks.push(notify(format!("Disk at {:.0}%", self.disk_pct)));
+                    }
+
+                    // Temperature alert
+                    let temp_level = level(
+                        self.temp_max,
+                        self.config.temp_warn,
+                        self.config.temp_danger,
+                    );
+                    if alert_step(&mut self.alerts[3], temp_level, now, after) {
+                        notify_tasks.push(notify(format!("Temperature at {:.0}°C", self.temp_max)));
+                    }
+
+                    if !notify_tasks.is_empty() {
+                        return Task::batch(notify_tasks);
+                    }
+                } else {
+                    // Reset alerts if notifications disabled
+                    self.alerts = Default::default();
+                }
             }
             Message::Config(cfg) => {
                 self.config = cfg;
@@ -950,6 +998,143 @@ fn fmt_rate(bytes_per_s: u64) -> String {
         b if b >= 1e3 => format!("{:.0}Kbps", b / 1e3),
         b => format!("{b:.0}bps"),
     }
+}
+
+/// Fires once after `after` of continuous Danger; re-arms only once back to Ok.
+#[derive(Default)]
+struct Alert {
+    since: Option<Instant>,
+    fired: bool,
+}
+
+fn alert_step(a: &mut Alert, l: Level, now: Instant, after: Duration) -> bool {
+    match l {
+        Level::Danger => {
+            let since = *a.since.get_or_insert(now);
+            if !a.fired && now.duration_since(since) >= after {
+                a.fired = true;
+                return true;
+            }
+        }
+        Level::Warn => a.since = None,
+        Level::Ok => *a = Alert::default(),
+    }
+    false
+}
+
+/// Sends a desktop notification over D-Bus; errors are logged, never fatal.
+fn notify(summary: String) -> Task<cosmic::Action<Message>> {
+    Task::future(async move {
+        let res = async {
+            let conn = zbus::Connection::session().await?;
+            conn.call_method(
+                Some("org.freedesktop.Notifications"),
+                "/org/freedesktop/Notifications",
+                Some("org.freedesktop.Notifications"),
+                "Notify",
+                &(
+                    "COSMIC Monitor",
+                    0u32,
+                    "dialog-warning-symbolic",
+                    summary.as_str(),
+                    "",
+                    Vec::<&str>::new(),
+                    std::collections::HashMap::<&str, zbus::Variant>::new(),
+                    -1i32,
+                ),
+            )
+            .await?;
+            zbus::Result::Ok(())
+        }
+        .await;
+        if let Err(e) = res {
+            eprintln!("notification failed: {e}");
+        }
+    })
+    .discard()
+}
+
+#[cfg(test)]
+#[test]
+fn alert_step_test() {
+    let mut a = Alert::default();
+    let t0 = Instant::now();
+    let after = Duration::from_secs(30);
+
+    // Danger at t0 → false
+    assert!(!alert_step(&mut a, Level::Danger, t0, after));
+
+    // Danger at t0+29s → false
+    assert!(!alert_step(
+        &mut a,
+        Level::Danger,
+        t0 + Duration::from_secs(29),
+        after
+    ));
+
+    // Danger at t0+30s → true (fires)
+    assert!(alert_step(
+        &mut a,
+        Level::Danger,
+        t0 + Duration::from_secs(30),
+        after
+    ));
+
+    // Danger at t0+60s → false (already fired)
+    assert!(!alert_step(
+        &mut a,
+        Level::Danger,
+        t0 + Duration::from_secs(60),
+        after
+    ));
+
+    // Warn at t0+61s → false
+    assert!(!alert_step(
+        &mut a,
+        Level::Warn,
+        t0 + Duration::from_secs(61),
+        after
+    ));
+
+    // Danger at t0+62s → false (still fired)
+    assert!(!alert_step(
+        &mut a,
+        Level::Danger,
+        t0 + Duration::from_secs(62),
+        after
+    ));
+
+    // Danger at t0+100s → false (still fired)
+    assert!(!alert_step(
+        &mut a,
+        Level::Danger,
+        t0 + Duration::from_secs(100),
+        after
+    ));
+
+    // Ok at t0+101s → false (re-arms)
+    assert!(!alert_step(
+        &mut a,
+        Level::Ok,
+        t0 + Duration::from_secs(101),
+        after
+    ));
+
+    // Danger at t0+102s → false (since reset)
+    assert!(!alert_step(
+        &mut a,
+        Level::Danger,
+        t0 + Duration::from_secs(102),
+        after
+    ));
+
+    // Danger at t0+132s → true (fires again after re-arm)
+    assert!(alert_step(
+        &mut a,
+        Level::Danger,
+        t0 + Duration::from_secs(132),
+        after
+    ));
 }
 
 fn main() -> cosmic::iced::Result {

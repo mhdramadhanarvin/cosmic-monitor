@@ -12,6 +12,7 @@ categories = ["gui"]
 [dependencies]
 sysinfo = { version = "0.38", default-features = false, features = ["system", "network", "disk", "component"] }
 serde = { version = "1", features = ["derive"] }
+zbus = { version = "6", default-features = false, features = ["tokio"] }
 
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
