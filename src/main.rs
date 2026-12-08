@@ -20,6 +20,8 @@ struct App {
     mem_pct: f32,
     disk_pct: f32,
     temp_max: f32,
+    disk_read: u64,
+    disk_write: u64,
     rx_rate: u64,
     tx_rate: u64,
     popup: Option<Id>,
@@ -88,6 +90,43 @@ fn used(d: &sysinfo::Disk) -> u64 {
     d.total_space().saturating_sub(d.available_space())
 }
 
+/// Skip pseudo/virtual filesystems and system mounts.
+fn is_real_fs(fs: &str, mount: &str) -> bool {
+    const FS: [&str; 6] = [
+        "tmpfs", "devtmpfs", "squashfs", "overlay", "efivarfs", "ramfs",
+    ];
+    const MOUNTS: [&str; 4] = ["/boot", "/snap", "/var/snap", "/run"];
+    !FS.contains(&fs) && !MOUNTS.iter().any(|m| mount.starts_with(m))
+}
+
+/// Filter to only real (non-virtual) filesystems, deduped by name.
+fn real_disks(disks: &Disks) -> Vec<&sysinfo::Disk> {
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    for disk in disks.list() {
+        let fs = disk.file_system().to_string_lossy();
+        let mount = disk.mount_point().to_string_lossy();
+        if is_real_fs(&fs, &mount) && disk.total_space() > 0 {
+            let name = disk.name();
+            if seen.insert(name) {
+                result.push(disk);
+            }
+        }
+    }
+    result
+}
+
+/// Bytes/s to a short string, 1000-based units.
+fn fmt_bytes_rate(b: u64) -> String {
+    let b = b as f64;
+    match b {
+        b if b >= 1e9 => format!("{:.1} GB/s", b / 1e9),
+        b if b >= 1e6 => format!("{:.1} MB/s", b / 1e6),
+        b if b >= 1e3 => format!("{:.0} KB/s", b / 1e3),
+        b => format!("{b:.0} B/s"),
+    }
+}
+
 fn cpu_icon() -> cosmic::widget::icon::Handle {
     cosmic::widget::icon::from_svg_bytes(include_bytes!("../res/cpu-symbolic.svg").as_slice())
         .symbolic(true)
@@ -145,6 +184,8 @@ impl cosmic::Application for App {
             mem_pct: 0.0,
             disk_pct: 0.0,
             temp_max: 0.0,
+            disk_read: 0,
+            disk_write: 0,
             rx_rate: 0,
             tx_rate: 0,
             popup: None,
@@ -177,18 +218,18 @@ impl cosmic::Application for App {
 
                 // Compute root disk percentage
                 self.disk_pct = {
+                    let real = real_disks(&self.disks);
                     let mut pct = 0.0;
-                    for disk in self.disks.list() {
+                    for disk in &real {
                         if disk.mount_point().to_string_lossy() == "/" {
                             pct = (used(disk) as f64 / disk.total_space().max(1) as f64 * 100.0)
                                 as f32;
                             break;
                         }
                     }
-                    if pct == 0.0 && !self.disks.list().is_empty() {
-                        let first = &self.disks.list()[0];
-                        pct =
-                            (used(first) as f64 / first.total_space().max(1) as f64 * 100.0) as f32;
+                    if pct == 0.0 && !real.is_empty() {
+                        pct = (used(real[0]) as f64 / real[0].total_space().max(1) as f64 * 100.0)
+                            as f32;
                     }
                     pct
                 };
@@ -200,6 +241,15 @@ impl cosmic::Application for App {
                     .filter_map(|c| c.temperature())
                     .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
                     .unwrap_or(0.0);
+
+                // Compute disk I/O rates
+                let real = real_disks(&self.disks);
+                let (read, write) = real.iter().fold((0u64, 0u64), |(r, w), disk| {
+                    let usage = disk.usage();
+                    (r + usage.read_bytes, w + usage.written_bytes)
+                });
+                self.disk_read = (read as f64 / secs) as u64;
+                self.disk_write = (write as f64 / secs) as u64;
 
                 let (rx, tx) = self
                     .nets
@@ -429,42 +479,52 @@ impl cosmic::Application for App {
 
                             // Disk section
                             let mut disk_items: Vec<Element<'_, Message>> = Vec::new();
-                            for disk in state.disks.list() {
-                                if !disk.is_removable() && disk.total_space() > 0 {
-                                    let disk_used = used(disk);
-                                    let disk_pct = (disk_used as f64 / disk.total_space() as f64
-                                        * 100.0)
-                                        as f32;
-                                    let disk_level = level(disk_pct, PCT_WARN, PCT_DANGER);
-                                    let mount = disk.mount_point().to_string_lossy().to_string();
+                            let real = real_disks(&state.disks);
+                            for disk in &real {
+                                let disk_used = used(disk);
+                                let disk_pct =
+                                    (disk_used as f64 / disk.total_space() as f64 * 100.0) as f32;
+                                let disk_level = level(disk_pct, PCT_WARN, PCT_DANGER);
+                                let mount = disk.mount_point().to_string_lossy().to_string();
 
-                                    let disk_header = widget::row![
-                                        widget::text::caption(mount).width(Length::Fixed(100.0)),
-                                        widget::space().width(Length::Fill),
-                                        state
-                                            .core
-                                            .applet
-                                            .text(format!(
-                                                "{} / {} · {:.0}%",
-                                                fmt_gb(disk_used),
-                                                fmt_gb(disk.total_space()),
-                                                disk_pct
-                                            ))
-                                            .class(tint(disk_level))
-                                    ]
-                                    .spacing(4);
+                                let disk_header = widget::row![
+                                    widget::text::caption(mount).width(Length::Fixed(100.0)),
+                                    widget::space().width(Length::Fill),
+                                    state
+                                        .core
+                                        .applet
+                                        .text(format!(
+                                            "{} / {} · {:.0}%",
+                                            fmt_gb(disk_used),
+                                            fmt_gb(disk.total_space()),
+                                            disk_pct
+                                        ))
+                                        .class(tint(disk_level))
+                                ]
+                                .spacing(4);
 
-                                    disk_items.push(
-                                        widget::column![disk_header, bar(disk_pct, disk_level),]
-                                            .spacing(4)
-                                            .into(),
-                                    );
-                                }
+                                disk_items.push(
+                                    widget::column![disk_header, bar(disk_pct, disk_level),]
+                                        .spacing(4)
+                                        .into(),
+                                );
                             }
 
                             let disk_col = if !disk_items.is_empty() {
-                                let mut col =
-                                    widget::column![widget::text::heading("Disk")].spacing(4);
+                                let mut col = widget::column![
+                                    widget::row![
+                                        widget::text::heading("Disk"),
+                                        widget::space().width(Length::Fill),
+                                        widget::text::caption(format!(
+                                            "R {}  W {}",
+                                            fmt_bytes_rate(state.disk_read),
+                                            fmt_bytes_rate(state.disk_write)
+                                        )),
+                                    ]
+                                    .spacing(8)
+                                    .align_y(alignment::Vertical::Center)
+                                ]
+                                .spacing(4);
                                 for item in disk_items {
                                     col = col.push(item);
                                 }
@@ -582,6 +642,28 @@ fn fmt_rate_units() {
     assert_eq!(fmt_rate(1_500), "12Kbps");
     assert_eq!(fmt_rate(15_000_000), "120Mbps");
     assert_eq!(fmt_rate(250_000_000), "2.0Gbps");
+}
+
+#[cfg(test)]
+#[test]
+fn fmt_bytes_rate_units() {
+    assert_eq!(fmt_bytes_rate(0), "0 B/s");
+    assert_eq!(fmt_bytes_rate(500), "500 B/s");
+    assert_eq!(fmt_bytes_rate(1_500), "2 KB/s");
+    assert_eq!(fmt_bytes_rate(15_000_000), "15.0 MB/s");
+    assert_eq!(fmt_bytes_rate(250_000_000), "250.0 MB/s");
+    assert_eq!(fmt_bytes_rate(1_500_000_000), "1.5 GB/s");
+}
+
+#[cfg(test)]
+#[test]
+fn is_real_fs_test() {
+    assert!(is_real_fs("ext4", "/"));
+    assert!(is_real_fs("btrfs", "/home"));
+    assert!(!is_real_fs("tmpfs", "/tmp"));
+    assert!(!is_real_fs("vfat", "/boot/efi"));
+    assert!(!is_real_fs("squashfs", "/snap/core/1"));
+    assert!(!is_real_fs("ext4", "/run/media/x"));
 }
 
 #[cfg(test)]

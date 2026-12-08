@@ -30,6 +30,8 @@ In view(), compute mem %, disk %, temp max from sys/disks/comps
 | `mem_pct` | `f32` | Memory usage % |
 | `disk_pct` | `f32` | Root disk usage % |
 | `temp_max` | `f32` | Maximum temperature (°C) |
+| `disk_read` | `u64` | Bytes/s read from real disks |
+| `disk_write` | `u64` | Bytes/s written to real disks |
 | `rx_rate` | `u64` | Bytes/s received |
 | `tx_rate` | `u64` | Bytes/s transmitted |
 | `popup` | `Option<Id>` | Active popup window ID |
@@ -76,6 +78,9 @@ Color mapping (`tint` function):
 | `used(disk)` | `u64` | Total - available bytes on disk |
 | `fmt_gb(bytes)` | `String` | Format bytes as "X.X GB" (1000-based) |
 | `fmt_rate(bytes_per_s)` | `String` | Format bytes/s as bits/s: "X.X Gbps", "X Mbps", etc. (1000-based); tested in `fmt_rate_units` |
+| `fmt_bytes_rate(bytes_per_s)` | `String` | Format bytes/s as "X.X GB/s", "X.X MB/s", etc. (1000-based); tested in `fmt_bytes_rate_units` |
+| `is_real_fs(fs, mount)` | `bool` | Check if filesystem is real (not tmpfs, squashfs, etc.) and not mounted at /boot, /snap, /var/snap, /run |
+| `real_disks(disks)` | `Vec<&Disk>` | Filter disks to real filesystems, deduped by name |
 | `bar(pct, level)` | `Element` | Progress bar with level-based color |
 | `cpu_icon()` | `cosmic::widget::icon::Handle` | CPU icon from bundled SVG `res/cpu-symbolic.svg` |
 | `mem_icon()` | `cosmic::widget::icon::Handle` | Memory icon from bundled SVG `res/memory-symbolic.svg` |
