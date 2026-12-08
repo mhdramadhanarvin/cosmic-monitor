@@ -986,6 +986,7 @@ name = "cosmic-monitor"
 version = "0.1.0"
 dependencies = [
  "libcosmic",
+ "serde",
  "sysinfo",
 ]
 

@@ -2,12 +2,55 @@
 
 use std::time::{Duration, Instant};
 
+use cosmic::cosmic_config::{self, CosmicConfigEntry};
+use cosmic::cosmic_config::cosmic_config_derive::CosmicConfigEntry as CosmicConfigEntryDerive;
 use cosmic::iced::window::Id;
 use cosmic::iced::{Rectangle, Subscription, time};
 use cosmic::prelude::*;
 use cosmic::surface::action::{app_popup, destroy_popup};
 use cosmic::widget;
+use serde::{Deserialize, Serialize};
 use sysinfo::{Components, Disks, Networks, System};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, CosmicConfigEntryDerive)]
+#[version = 1]
+struct Config {
+    pct_warn: f32,
+    pct_danger: f32,
+    temp_warn: f32,
+    temp_danger: f32,
+    interval_secs: u64,
+    show_cpu: bool,
+    show_mem: bool,
+    show_disk: bool,
+    show_temp: bool,
+    show_net: bool,
+    compact: bool,
+    notify: bool,
+    notify_after_secs: u64,
+    monitor_cmd: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            pct_warn: 70.0,
+            pct_danger: 90.0,
+            temp_warn: 70.0,
+            temp_danger: 85.0,
+            interval_secs: 1,
+            show_cpu: true,
+            show_mem: true,
+            show_disk: true,
+            show_temp: true,
+            show_net: true,
+            compact: false,
+            notify: true,
+            notify_after_secs: 30,
+            monitor_cmd: "cosmic-monitor".to_string(),
+        }
+    }
+}
 
 struct App {
     core: cosmic::Core,
@@ -25,6 +68,9 @@ struct App {
     rx_rate: u64,
     tx_rate: u64,
     popup: Option<Id>,
+    config: Config,
+    cfg_handler: Option<cosmic_config::Config>,
+    show_settings: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -32,6 +78,11 @@ enum Message {
     Tick,
     PopupClosed(Id),
     Surface(cosmic::surface::Action<Message>),
+    Config(Config),
+    #[allow(dead_code)]
+    SetConfig(Config),
+    ToggleSettings,
+    OpenMonitor,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -41,10 +92,18 @@ enum Level {
     Danger,
 }
 
-const PCT_WARN: f32 = 70.0;
-const PCT_DANGER: f32 = 90.0;
-const TEMP_WARN: f32 = 70.0;
-const TEMP_DANGER: f32 = 85.0;
+#[allow(dead_code)]
+fn icon_tint(l: Level) -> cosmic::theme::Svg {
+    match l {
+        Level::Ok => cosmic::theme::Svg::Default,
+        Level::Warn => cosmic::theme::Svg::custom(|t| cosmic::iced::widget::svg::Style {
+            color: Some(t.cosmic().warning_color().into()),
+        }),
+        Level::Danger => cosmic::theme::Svg::custom(|t| cosmic::iced::widget::svg::Style {
+            color: Some(t.cosmic().destructive_color().into()),
+        }),
+    }
+}
 
 fn level(v: f32, warn: f32, danger: f32) -> Level {
     if v >= danger {
@@ -185,6 +244,13 @@ impl cosmic::Application for App {
         let mut sys = System::new();
         sys.refresh_cpu_usage();
         sys.refresh_memory();
+
+        let cfg_handler = cosmic_config::Config::new(Self::APP_ID, Config::VERSION).ok();
+        let config = cfg_handler
+            .as_ref()
+            .map(|h| Config::get_entry(h).unwrap_or_else(|(_, c)| c))
+            .unwrap_or_default();
+
         let app = App {
             core,
             sys,
@@ -201,12 +267,21 @@ impl cosmic::Application for App {
             rx_rate: 0,
             tx_rate: 0,
             popup: None,
+            config,
+            cfg_handler,
+            show_settings: false,
         };
         (app, Task::none())
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        time::every(Duration::from_secs(1)).map(|_| Message::Tick)
+        Subscription::batch([
+            time::every(Duration::from_secs(self.config.interval_secs.max(1)))
+                .map(|_| Message::Tick),
+            self.core
+                .watch_config::<Config>(Self::APP_ID)
+                .map(|u| Message::Config(u.config)),
+        ])
     }
 
     fn update(&mut self, message: Message) -> Task<cosmic::Action<Message>> {
@@ -285,9 +360,40 @@ impl cosmic::Application for App {
                 self.rx_rate = (rx as f64 / secs) as u64;
                 self.tx_rate = (tx as f64 / secs) as u64;
             }
+            Message::Config(cfg) => {
+                self.config = cfg;
+            }
+            Message::SetConfig(mut c) => {
+                c.pct_danger = c.pct_danger.max(c.pct_warn);
+                c.temp_danger = c.temp_danger.max(c.temp_warn);
+                c.interval_secs = c.interval_secs.clamp(1, 10);
+                if let Some(h) = &self.cfg_handler
+                    && let Err(e) = c.write_entry(h)
+                {
+                    eprintln!("config write failed: {e}");
+                }
+                self.config = c;
+            }
+            Message::ToggleSettings => {
+                self.show_settings = !self.show_settings;
+            }
+            Message::OpenMonitor => {
+                match std::process::Command::new(&self.config.monitor_cmd).spawn() {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || {
+                            let _ = child.wait();
+                        });
+                    }
+                    Err(e) => eprintln!("failed to launch {}: {e}", self.config.monitor_cmd),
+                }
+                if let Some(id) = self.popup.take() {
+                    return cosmic::task::message(cosmic::Action::Surface(destroy_popup(id)));
+                }
+            }
             Message::PopupClosed(id) => {
                 if self.popup.as_ref() == Some(&id) {
                     self.popup = None;
+                    self.show_settings = false;
                 }
             }
             Message::Surface(a) => {
@@ -306,81 +412,103 @@ impl cosmic::Application for App {
 
         // Panel metrics
         let cpu_pct_val = format!("{:.0}%", self.cpu_pct);
-        let cpu_level = level(self.cpu_pct, PCT_WARN, PCT_DANGER);
+        let cpu_level = level(self.cpu_pct, self.config.pct_warn, self.config.pct_danger);
 
         let mem_pct_val = format!("{:.0}%", self.mem_pct);
-        let mem_level = level(self.mem_pct, PCT_WARN, PCT_DANGER);
+        let mem_level = level(self.mem_pct, self.config.pct_warn, self.config.pct_danger);
 
         let disk_pct_val = format!("{:.0}%", self.disk_pct);
-        let disk_level = level(self.disk_pct, PCT_WARN, PCT_DANGER);
+        let disk_level = level(self.disk_pct, self.config.pct_warn, self.config.pct_danger);
 
         let temp_val = format!("{:.0}°C", self.temp_max);
-        let temp_level = level(self.temp_max, TEMP_WARN, TEMP_DANGER);
+        let temp_level = level(
+            self.temp_max,
+            self.config.temp_warn,
+            self.config.temp_danger,
+        );
 
         // Panel: grouped rows with 4px spacing within, 12px between pairs
-        let cpu_row = widget::row![
-            widget::icon(cpu_icon()).size(16),
-            applet
-                .text(cpu_pct_val)
-                .class(tint(cpu_level))
-                .wrapping(cosmic::iced::widget::text::Wrapping::None),
-        ]
-        .spacing(4)
-        .align_y(cosmic::iced::Alignment::Center);
+        let mut panel_row = widget::row::with_capacity(6);
 
-        let mem_row = widget::row![
-            widget::icon(mem_icon()).size(16),
-            applet
-                .text(mem_pct_val)
-                .class(tint(mem_level))
-                .wrapping(cosmic::iced::widget::text::Wrapping::None),
-        ]
-        .spacing(4)
-        .align_y(cosmic::iced::Alignment::Center);
+        if self.config.show_cpu {
+            let cpu_row = widget::row![
+                widget::icon(cpu_icon()).size(16),
+                applet
+                    .text(cpu_pct_val)
+                    .class(tint(cpu_level))
+                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
+            ]
+            .spacing(4)
+            .align_y(cosmic::iced::Alignment::Center);
+            panel_row = panel_row.push(cpu_row);
+        }
 
-        let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
-        let disk_row = widget::row![
-            widget::icon(disk_icon.into()).size(16),
-            applet
-                .text(disk_pct_val)
-                .class(tint(disk_level))
-                .wrapping(cosmic::iced::widget::text::Wrapping::None),
-        ]
-        .spacing(4)
-        .align_y(cosmic::iced::Alignment::Center);
+        if self.config.show_mem {
+            let mem_row = widget::row![
+                widget::icon(mem_icon()).size(16),
+                applet
+                    .text(mem_pct_val)
+                    .class(tint(mem_level))
+                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
+            ]
+            .spacing(4)
+            .align_y(cosmic::iced::Alignment::Center);
+            panel_row = panel_row.push(mem_row);
+        }
 
-        let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
-        let temp_row = widget::row![
-            widget::icon(temp_icon.into()).size(16),
-            applet
-                .text(temp_val)
-                .class(tint(temp_level))
-                .wrapping(cosmic::iced::widget::text::Wrapping::None),
-        ]
-        .spacing(4)
-        .align_y(cosmic::iced::Alignment::Center);
+        if self.config.show_disk {
+            let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
+            let disk_row = widget::row![
+                widget::icon(disk_icon.into()).size(16),
+                applet
+                    .text(disk_pct_val)
+                    .class(tint(disk_level))
+                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
+            ]
+            .spacing(4)
+            .align_y(cosmic::iced::Alignment::Center);
+            panel_row = panel_row.push(disk_row);
+        }
 
-        let rx_icon = widget::icon::from_name("network-receive-symbolic").symbolic(true);
-        let rx_row = widget::row![
-            widget::icon(rx_icon.into()).size(16),
-            applet
-                .text(fmt_rate(self.rx_rate))
-                .wrapping(cosmic::iced::widget::text::Wrapping::None),
-        ]
-        .spacing(4)
-        .align_y(cosmic::iced::Alignment::Center);
+        if self.config.show_temp {
+            let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
+            let temp_row = widget::row![
+                widget::icon(temp_icon.into()).size(16),
+                applet
+                    .text(temp_val)
+                    .class(tint(temp_level))
+                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
+            ]
+            .spacing(4)
+            .align_y(cosmic::iced::Alignment::Center);
+            panel_row = panel_row.push(temp_row);
+        }
 
-        let tx_icon = widget::icon::from_name("network-transmit-symbolic").symbolic(true);
-        let tx_row = widget::row![
-            widget::icon(tx_icon.into()).size(16),
-            applet
-                .text(fmt_rate(self.tx_rate))
-                .wrapping(cosmic::iced::widget::text::Wrapping::None),
-        ]
-        .spacing(4)
-        .align_y(cosmic::iced::Alignment::Center);
+        if self.config.show_net {
+            let rx_icon = widget::icon::from_name("network-receive-symbolic").symbolic(true);
+            let rx_row = widget::row![
+                widget::icon(rx_icon.into()).size(16),
+                applet
+                    .text(fmt_rate(self.rx_rate))
+                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
+            ]
+            .spacing(4)
+            .align_y(cosmic::iced::Alignment::Center);
+            panel_row = panel_row.push(rx_row);
 
-        let row_content = widget::row![cpu_row, mem_row, disk_row, temp_row, rx_row, tx_row,]
+            let tx_icon = widget::icon::from_name("network-transmit-symbolic").symbolic(true);
+            let tx_row = widget::row![
+                widget::icon(tx_icon.into()).size(16),
+                applet
+                    .text(fmt_rate(self.tx_rate))
+                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
+            ]
+            .spacing(4)
+            .align_y(cosmic::iced::Alignment::Center);
+            panel_row = panel_row.push(tx_row);
+        }
+
+        let row_content = panel_row
             .spacing(12)
             .align_y(cosmic::iced::Alignment::Center);
 
@@ -418,6 +546,17 @@ impl cosmic::Application for App {
                         Some(Box::new(move |state: &App| {
                             use cosmic::iced::{Length, alignment};
 
+                            if state.show_settings {
+                                let col = widget::column![
+                                    widget::text::heading("Settings"),
+                                    widget::text::caption("Customize thresholds and display options here"),
+                                ]
+                                .spacing(12)
+                                .padding(16);
+                                return Element::from(state.core.applet.popup_container(col))
+                                    .map(cosmic::Action::App);
+                            }
+
                             let cpu_cores = state
                                 .sys
                                 .cpus()
@@ -427,7 +566,8 @@ impl cosmic::Application for App {
                             let high_core_count =
                                 cpu_cores.iter().filter(|&&pct| pct >= 80.0).count();
                             let cpu_pct = state.cpu_pct;
-                            let cpu_level = level(cpu_pct, PCT_WARN, PCT_DANGER);
+                            let cpu_level =
+                                level(cpu_pct, state.config.pct_warn, state.config.pct_danger);
 
                             // CPU section
                             let cpu_header = widget::row![
@@ -461,7 +601,8 @@ impl cosmic::Application for App {
                                 let mut row_items: Vec<Element<'_, Message>> = Vec::new();
                                 for (i, &pct) in chunk.iter().enumerate() {
                                     let core_idx = (cpu_grid_rows.len() * 4) + i;
-                                    let core_level = level(pct, PCT_WARN, PCT_DANGER);
+                                    let core_level =
+                                        level(pct, state.config.pct_warn, state.config.pct_danger);
                                     row_items.push(
                                         widget::text::caption(format!("c{} {:.0}%", core_idx, pct))
                                             .class(tint(core_level))
@@ -482,7 +623,11 @@ impl cosmic::Application for App {
                             // Memory section
                             let mem_total = state.sys.total_memory();
                             let mem_used = state.sys.used_memory();
-                            let mem_level = level(state.mem_pct, PCT_WARN, PCT_DANGER);
+                            let mem_level = level(
+                                state.mem_pct,
+                                state.config.pct_warn,
+                                state.config.pct_danger,
+                            );
 
                             let mem_header = widget::row![
                                 widget::icon(mem_icon()).size(16),
@@ -525,7 +670,8 @@ impl cosmic::Application for App {
                                 let disk_used = used(disk);
                                 let disk_pct =
                                     (disk_used as f64 / disk.total_space() as f64 * 100.0) as f32;
-                                let disk_level = level(disk_pct, PCT_WARN, PCT_DANGER);
+                                let disk_level =
+                                    level(disk_pct, state.config.pct_warn, state.config.pct_danger);
                                 let mount = disk.mount_point().to_string_lossy().to_string();
 
                                 let disk_header = widget::row![
@@ -615,15 +761,16 @@ impl cosmic::Application for App {
                             let mut temp_items = Vec::new();
                             for comp in state.comps.iter() {
                                 if let Some(t) = comp.temperature() {
-                                    let temp_level = level(t, TEMP_WARN, TEMP_DANGER);
-                                    temp_items.push((comp.label().to_string(), t, temp_level));
+                                    temp_items.push((comp.label().to_string(), t));
                                 }
                             }
 
                             let temp_col = if !temp_items.is_empty() {
                                 let mut col = widget::column![widget::text::heading("Temperature")]
                                     .spacing(4);
-                                for (label, t, temp_level) in temp_items {
+                                for (label, t) in temp_items {
+                                    let temp_level =
+                                        level(t, state.config.temp_warn, state.config.temp_danger);
                                     let row = widget::row![
                                         widget::text::caption(label).width(Length::Fixed(100.0)),
                                         widget::space().width(Length::Fill),
@@ -686,10 +833,28 @@ impl cosmic::Application for App {
                             popup_col = popup_col.push(net_col);
 
                             popup_col = popup_col.push(widget::divider::horizontal::light());
-                            popup_col = popup_col.push(widget::text::caption(format!(
+
+                            // Footer row
+                            let uptime_text = widget::text::caption(format!(
                                 "Up {}",
                                 fmt_uptime(System::uptime())
-                            )));
+                            ));
+                            let settings_btn = widget::button::icon(
+                                widget::icon::from_name("emblem-system-symbolic").symbolic(true),
+                            )
+                            .on_press(Message::ToggleSettings);
+                            let monitor_btn = widget::button::text("System Monitor")
+                                .on_press(Message::OpenMonitor);
+                            let footer = widget::row![
+                                uptime_text,
+                                widget::space().width(Length::Fill),
+                                monitor_btn,
+                                settings_btn,
+                            ]
+                            .spacing(8)
+                            .align_y(alignment::Vertical::Center);
+
+                            popup_col = popup_col.push(footer);
 
                             Element::from(state.core.applet.popup_container(popup_col))
                                 .map(cosmic::Action::App)
@@ -709,6 +874,7 @@ impl cosmic::Application for App {
         Some(cosmic::applet::style())
     }
 }
+
 
 /// Bytes/s to a bits/s string, 1000-based units.
 fn fmt_rate(bytes_per_s: u64) -> String {

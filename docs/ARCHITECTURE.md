@@ -35,14 +35,21 @@ In view(), compute mem %, disk %, temp max from sys/disks/comps
 | `rx_rate` | `u64` | Bytes/s received |
 | `tx_rate` | `u64` | Bytes/s transmitted |
 | `popup` | `Option<Id>` | Active popup window ID |
+| `config` | `Config` | Current config (thresholds, visibility toggles, refresh rate) |
+| `cfg_handler` | `Option<cosmic_config::Config>` | File handle for persistent config storage |
+| `show_settings` | `bool` | Whether settings panel is visible in popup |
 
 ## Message Enum
 
 | Variant | Purpose |
 |---------|---------|
-| `Tick` | Refresh system stats (fires every 1s) |
+| `Tick` | Refresh system stats (fires every interval_secs) |
 | `PopupClosed(Id)` | User closed detail popup |
 | `Surface(cosmic::surface::Action<Message>)` | Popup open/close action |
+| `Config(Config)` | Config watcher received updated config from cosmic_config |
+| `SetConfig(Config)` | User changed a config value; validate and persist |
+| `ToggleSettings` | User toggled settings panel visibility in popup |
+| `OpenMonitor` | User clicked System Monitor button; spawn monitor_cmd |
 
 ## Thresholds & Levels
 

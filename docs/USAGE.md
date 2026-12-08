@@ -11,7 +11,7 @@
 | Memory | 70% | 90% | % | Used / Total |
 | Swap | — | — | GB | Shown in popup if available |
 | Load Average | — | — | — | 1-min, 5-min, 15-min shown in popup CPU section |
-| Disk (/) | 70% | 90% | % | Root partition; all non-removable disks shown in popup |
+| Disk (/) | 70% | 90% | % | Root partition; real filesystems (virtual/system mounts hidden), deduplicated by device shown in popup |
 | Disk I/O | — | — | B/s | Read/Write rates shown in popup Disk section header |
 | Processes (top 5) | — | — | % CPU, GB RAM | Sorted by CPU usage (highest first); shown in popup Processes section |
 | Temperature | 70°C | 85°C | °C | Maximum across all sensors; individual sensors in popup |
@@ -21,16 +21,18 @@
 
 ### Customize Thresholds
 
-Edit constants in `src/main.rs`:
-- `PCT_WARN`, `PCT_DANGER` (CPU, Memory, Disk)
-- `TEMP_WARN`, `TEMP_DANGER` (Temperature)
+Thresholds are now persisted with cosmic-config. Defaults:
+- CPU/Memory/Disk: warn 70%, danger 90%
+- Temperature: warn 70°C, danger 85°C
+- Refresh interval: 1s (range 1-10s)
 
-Rebuild and reinstall after editing.
+Config is saved to `~/.config/dev.zanemy.CosmicMonitor/` and reloaded on change. Full settings UI coming in future steps.
 
 ## Troubleshooting
 
 | Issue | Solution |
 |-------|----------|
+| **System Monitor button opens this applet instead** | Binary name collision: this applet is `cosmic-monitor`, but default monitor_cmd setting also uses that name. Workaround: reinstall after v0.2 (renamed to `cosmic-monitor-applet`), or set System Monitor Command to a different monitor (e.g., `gnome-system-monitor`, `baobab`). |
 | **Text stacked vertically / only "CPU" visible** | Applet window stuck at icon size. Fix lives in `view()`: `applet.autosize_window(..)` + `Wrapping::None`. Rebuild (`cargo build --release`), reinstall, then `killall cosmic-panel`. |
 | **Applet not listed** | Ensure `.desktop` file is in `/usr/local/share/applications/`. Check with `ls -la /usr/local/share/applications/dev.zanemy.CosmicMonitor.desktop`. Run `killall cosmic-panel` to force a refresh. |
 | **Applet crashes or won't load** | Run outside panel for debug logs: `RUST_LOG=debug cosmic-monitor`. Attach output to bug reports. |
