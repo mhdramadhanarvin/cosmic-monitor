@@ -10,10 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Disk I/O rates (Read/Write) displayed in popup Disk section header.
 - Filter virtual disks (tmpfs, squashfs, overlay, etc.) and system mounts (/boot, /snap, /run) from disk list.
+- Swap usage displayed in popup Memory section (if system has swap).
+- Load average (1-min, 5-min, 15-min) displayed in popup CPU section.
+- System uptime displayed in popup footer as "Up 3d 4h" or "Up 4h 12m" etc.
 
 ### Changed
 - Compute memory, disk, and temperature metrics in `update(Tick)` instead of `view()` for better separation of concerns. `view()` and popup now read from stored fields.
 - Disk listings now use only real filesystems, deduplicated by disk name.
+- Popup sections now all separated by dividers for consistent visual layout.
 
 ## [0.1.0] — 2026-12-08
 

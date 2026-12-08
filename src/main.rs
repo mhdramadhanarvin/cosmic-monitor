@@ -127,6 +127,18 @@ fn fmt_bytes_rate(b: u64) -> String {
     }
 }
 
+/// Seconds to "3d 4h", "4h 12m" or "12m".
+fn fmt_uptime(s: u64) -> String {
+    let (d, h, m) = (s / 86400, s % 86400 / 3600, s % 3600 / 60);
+    if d > 0 {
+        format!("{d}d {h}h")
+    } else if h > 0 {
+        format!("{h}h {m}m")
+    } else {
+        format!("{m}m")
+    }
+}
+
 fn cpu_icon() -> cosmic::widget::icon::Handle {
     cosmic::widget::icon::from_svg_bytes(include_bytes!("../res/cpu-symbolic.svg").as_slice())
         .symbolic(true)
@@ -425,6 +437,11 @@ impl cosmic::Application for App {
                                 high_core_count,
                                 cpu_cores.len()
                             ));
+                            let la = System::load_average();
+                            let load_caption = widget::text::caption(format!(
+                                "Load {:.2} {:.2} {:.2}",
+                                la.one, la.five, la.fifteen
+                            ));
 
                             // Per-core grid: 4 cores per row
                             let mut cpu_grid_rows: Vec<Element<'_, Message>> = Vec::new();
@@ -444,7 +461,8 @@ impl cosmic::Application for App {
                             }
 
                             let mut cpu_col =
-                                widget::column![cpu_header, cpu_bar, cpu_caption].spacing(4);
+                                widget::column![cpu_header, cpu_bar, cpu_caption, load_caption]
+                                    .spacing(4);
                             for row in cpu_grid_rows {
                                 cpu_col = cpu_col.push(row);
                             }
@@ -474,8 +492,19 @@ impl cosmic::Application for App {
                                 fmt_gb(mem_total)
                             ));
 
-                            let mem_col =
+                            let mut mem_col =
                                 widget::column![mem_header, mem_bar, mem_caption].spacing(4);
+
+                            // Add swap info if available
+                            let total_swap = state.sys.total_swap();
+                            if total_swap > 0 {
+                                let used_swap = state.sys.used_swap();
+                                mem_col = mem_col.push(widget::text::caption(format!(
+                                    "Swap {} / {}",
+                                    fmt_gb(used_swap),
+                                    fmt_gb(total_swap)
+                                )));
+                            }
 
                             // Disk section
                             let mut disk_items: Vec<Element<'_, Message>> = Vec::new();
@@ -584,8 +613,10 @@ impl cosmic::Application for App {
                             .align_y(alignment::Vertical::Center);
 
                             // Assemble popup
-                            let mut popup_col =
-                                widget::column![cpu_col, mem_col].spacing(12).padding(16);
+                            let mut popup_col = widget::column![cpu_col].spacing(12).padding(16);
+
+                            popup_col = popup_col.push(widget::divider::horizontal::light());
+                            popup_col = popup_col.push(mem_col);
 
                             if let Some(d_col) = disk_col {
                                 popup_col = popup_col.push(widget::divider::horizontal::light());
@@ -599,6 +630,12 @@ impl cosmic::Application for App {
 
                             popup_col = popup_col.push(widget::divider::horizontal::light());
                             popup_col = popup_col.push(net_col);
+
+                            popup_col = popup_col.push(widget::divider::horizontal::light());
+                            popup_col = popup_col.push(widget::text::caption(format!(
+                                "Up {}",
+                                fmt_uptime(System::uptime())
+                            )));
 
                             Element::from(state.core.applet.popup_container(popup_col))
                                 .map(cosmic::Action::App)
@@ -664,6 +701,15 @@ fn is_real_fs_test() {
     assert!(!is_real_fs("vfat", "/boot/efi"));
     assert!(!is_real_fs("squashfs", "/snap/core/1"));
     assert!(!is_real_fs("ext4", "/run/media/x"));
+}
+
+#[cfg(test)]
+#[test]
+fn fmt_uptime_test() {
+    assert_eq!(fmt_uptime(0), "0m");
+    assert_eq!(fmt_uptime(59), "0m");
+    assert_eq!(fmt_uptime(3600), "1h 0m");
+    assert_eq!(fmt_uptime(90061), "1d 1h");
 }
 
 #[cfg(test)]

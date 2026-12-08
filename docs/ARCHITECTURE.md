@@ -79,6 +79,7 @@ Color mapping (`tint` function):
 | `fmt_gb(bytes)` | `String` | Format bytes as "X.X GB" (1000-based) |
 | `fmt_rate(bytes_per_s)` | `String` | Format bytes/s as bits/s: "X.X Gbps", "X Mbps", etc. (1000-based); tested in `fmt_rate_units` |
 | `fmt_bytes_rate(bytes_per_s)` | `String` | Format bytes/s as "X.X GB/s", "X.X MB/s", etc. (1000-based); tested in `fmt_bytes_rate_units` |
+| `fmt_uptime(seconds)` | `String` | Format uptime as "3d 4h", "4h 12m", or "12m"; tested in `fmt_uptime_test` |
 | `is_real_fs(fs, mount)` | `bool` | Check if filesystem is real (not tmpfs, squashfs, etc.) and not mounted at /boot, /snap, /var/snap, /run |
 | `real_disks(disks)` | `Vec<&Disk>` | Filter disks to real filesystems, deduped by name |
 | `bar(pct, level)` | `Element` | Progress bar with level-based color |
@@ -113,12 +114,14 @@ Sections stacked vertically with dividers between (CPU, Memory, Disk, Temperatur
 - Header: CPU icon + "CPU" text + fill space + percentage with level color
 - Bar: progress bar matching level
 - Caption: "N of M cores ≥ 80%"
+- Load average: "Load X.XX X.XX X.XX" (1-min, 5-min, 15-min)
 - Per-core grid: 4 cores per row, labeled "c0 25%", "c1 18%", etc., colored by level
 
 ### Memory Section
 - Header: Mem icon + "Memory" + fill + percentage
 - Bar: progress bar
 - Caption: "X.X GB / Y.Y GB"
+- Swap info (if available): "Swap X.X GB / Y.Y GB"
 
 ### Disk Section
 (only if non-removable disks exist)
@@ -134,6 +137,10 @@ Sections stacked vertically with dividers between (CPU, Memory, Disk, Temperatur
 
 ### Network Section
 - RX icon + rate + TX icon + rate (single left-aligned row, 8px spacing)
+
+### Footer
+- Divider
+- Uptime: "Up 3d 4h" or "Up 4h 12m" or "Up 12m"
 
 ## Icons
 

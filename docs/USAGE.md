@@ -9,8 +9,12 @@
 | CPU | 70% | 90% | % | Global usage across all cores |
 | Per-Core CPU | 70% | 90% | % | Individual core usage shown in popup grid |
 | Memory | 70% | 90% | % | Used / Total |
+| Swap | — | — | GB | Shown in popup if available |
+| Load Average | — | — | — | 1-min, 5-min, 15-min shown in popup CPU section |
 | Disk (/) | 70% | 90% | % | Root partition; all non-removable disks shown in popup |
+| Disk I/O | — | — | B/s | Read/Write rates shown in popup Disk section header |
 | Temperature | 70°C | 85°C | °C | Maximum across all sensors; individual sensors in popup |
+| Uptime | — | — | — | Shown in popup footer as "Up 3d 4h" or similar |
 | Network (Rx) | — | — | Mbps | Bits/s, 1000-based, excludes loopback |
 | Network (Tx) | — | — | Mbps | Bits/s, 1000-based, excludes loopback |
 
