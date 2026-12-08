@@ -1,6 +1,6 @@
 [package]
 name = "cosmic-ext-applet-monitor"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "COSMIC panel applet showing CPU, memory, disk, temperature, and network usage"
 license = "GPL-3.0-only"

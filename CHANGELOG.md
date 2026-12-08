@@ -7,25 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-09
+
 ### Added
-- Disk I/O rates (Read/Write) displayed in popup Disk section header.
-- Filter virtual disks (tmpfs, squashfs, overlay, etc.) and system mounts (/boot, /snap, /run) from disk list.
-- Swap usage displayed in popup Memory section (if system has swap).
-- Load average (1-min, 5-min, 15-min) displayed in popup CPU section.
-- System uptime displayed in popup footer as "Up 3d 4h" or "Up 4h 12m" etc.
-- Top 5 processes by CPU usage displayed in popup Processes section (CPU%, memory per process).
-- **Persistent config with cosmic-config**: thresholds, refresh rate, metric visibility, and system monitor command persisted across restarts.
-- **Settings panel** (gear icon in popup): toggles for metric visibility and compact mode, spin buttons for thresholds and refresh rate, notifications config, and system monitor command.
-- **System Monitor button** in popup footer to launch external system monitor (configurable command).
+- Desktop notifications on sustained danger: each metric (CPU, Memory, Disk, Temperature) fires one notification after N seconds in Danger level, re-arms after returning to Ok. Toggle + delay in settings.
+- Compact icon-only panel mode (icons colored by level).
+- Virtual and system filesystems hidden from disk list.
+- Disk I/O rates (Read/Write) in popup Disk section.
+- Swap usage in popup Memory section (if available).
+- Load average (1-min, 5-min, 15-min) in popup CPU section.
+- System uptime in popup footer (e.g. "Up 3d 4h").
+- Top 5 processes by CPU in popup Processes section.
+- Persistent config (cosmic-config): thresholds, refresh rate, metric visibility, system monitor command.
+- Settings panel (gear icon): toggles for metrics and compact mode, spin buttons for thresholds/refresh rate, notifications config.
+- System Monitor button in popup footer to launch external monitor (configurable).
+- Packaging: `justfile`, `.deb` and tarball via GitHub Releases on tag, AUR PKGBUILD (untested).
 
 ### Changed
-- Panel metrics now hidden/shown based on `show_cpu`, `show_mem`, `show_disk`, `show_temp`, `show_net` config toggles.
-- Thresholds (`pct_warn`, `pct_danger`, `temp_warn`, `temp_danger`) now configurable; defaults in code match old constants.
-- Refresh interval configurable (`interval_secs`, range 1-10s, default 1s).
-- Compute memory, disk, and temperature metrics in `update(Tick)` instead of `view()` for better separation of concerns. `view()` and popup now read from stored fields.
-- Disk listings now use only real filesystems, deduplicated by disk name.
-- Popup sections now all separated by dividers for consistent visual layout.
-- Process list refreshed in `update(Tick)` only when popup is visible (CPU/memory refresh for top 5).
+- Binary renamed to `cosmic-ext-applet-monitor` (was `cosmic-monitor`, which clashed with COSMIC System Monitor).
+- Panel metrics visibility now configurable via `show_cpu`, `show_mem`, `show_disk`, `show_temp`, `show_net` toggles.
+- Thresholds (`pct_warn`, `pct_danger`, `temp_warn`, `temp_danger`) configurable; defaults match v0.1 constants.
+- Refresh interval configurable (1–10s, default 1s).
+- Disk listings filtered (real filesystems only, deduplicated by name, virtual/system mounts excluded).
+- Popup sections consistently separated by dividers.
+- Process list refreshed only when popup is visible.
 
 ## [0.1.0] — 2026-12-08
 
