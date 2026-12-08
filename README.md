@@ -1,35 +1,40 @@
 # cosmic-monitor
 
-COSMIC panel applet showing live system resource usage as one line of text:
+Real-time system monitoring applet for COSMIC: CPU, memory, disk, temperature, and network usage at a glance.
 
+<!-- screenshot: docs/screenshot.png -->
+
+**Panel display** (updates every second):
 ```
-CPU 25%  Mem 20%  ↓12Kbps ↑120Kbps
+[CPU icon] 25%  [Mem icon] 20%  [Disk icon] 15%  [Temp icon] 55°C  [RX icon] 1.2Mbps  [TX icon] 850Kbps
 ```
 
-Updates every second. Written in Rust with [libcosmic](https://github.com/pop-os/libcosmic) and [sysinfo](https://crates.io/crates/sysinfo).
+Click the applet to open a detailed popup showing per-core CPU, memory bar, all disks, temperature sensors, and network rates. Click again to close.
 
-## Requirements
+## Features
 
-- COSMIC desktop (tested on Pop!_OS 26.04)
-- Rust toolchain (edition 2024)
-- `libxkbcommon-dev`, `pkg-config`
-
-## Build & test
-
-```sh
-cargo test             # fmt_rate unit test
-cargo build --release  # first build is slow: libcosmic compiles from git
-```
+- **Panel icons + live values**: CPU %, Memory %, Disk %, Temperature (°C), Network rates (Mbps).
+- **Detail popup**: Per-core CPU grid (4 columns), memory bar, per-disk stats, temperature sensors, network rates.
+- **Warn/danger coloring**: Using theme colors—thresholds customizable in [docs/USAGE.md](docs/USAGE.md).
+- **1-second refresh**: Real-time updates.
 
 ## Install
 
+Requirements: COSMIC desktop, Rust stable ≥ 1.85.
+
+Debian/Ubuntu one-liner:
 ```sh
+sudo apt install -y libxkbcommon-dev pkg-config libwayland-dev libinput-dev libudev-dev libseat-dev libgbm-dev libegl-dev
+```
+
+Build and install:
+```sh
+cargo build --release
 sudo install -Dm755 target/release/cosmic-monitor /usr/local/bin/cosmic-monitor
 sudo install -Dm644 res/dev.zanemy.CosmicMonitor.desktop /usr/local/share/applications/dev.zanemy.CosmicMonitor.desktop
 ```
 
-Then **Settings → Desktop → Panel → Configure applets → add "Resource Monitor"**.
-If missing from the list, or after reinstalling a new build: `killall cosmic-panel` (panel respawns and reloads applets).
+Enable: Settings → Desktop → Panel → Configure applets → add **Resource Monitor**. If not listed or after reinstall: `killall cosmic-panel`.
 
 ## Uninstall
 
@@ -38,32 +43,16 @@ sudo rm /usr/local/bin/cosmic-monitor /usr/local/share/applications/dev.zanemy.C
 killall cosmic-panel
 ```
 
-## How metrics are computed
+## Documentation
 
-| Metric | Source | Notes |
-|--------|--------|-------|
-| CPU | `System::global_cpu_usage()` | average over all cores since last tick |
-| Mem | `used_memory / total_memory` | excludes cache/buffers |
-| ↓ / ↑ | `Networks` `received()` / `transmitted()` | sum of all interfaces except `lo`, bytes since last tick ÷ elapsed seconds |
+| File | Contents |
+|------|----------|
+| [docs/USAGE.md](docs/USAGE.md) | Metrics, thresholds, troubleshooting, ideas |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Internals, extending |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Development workflow |
+| [CHANGELOG.md](CHANGELOG.md) | Version history |
+| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community guidelines |
 
-Network rates shown in **bits/s**, 1000-based: `bps`, `Kbps`, `Mbps`, `Gbps` (see `fmt_rate`).
+## License
 
-## Layout
-
-```
-Cargo.toml                              deps: libcosmic (applet, tokio, wayland), sysinfo (system, network)
-src/main.rs                             whole applet: model, 1s tick subscription, view, fmt_rate + test
-res/dev.zanemy.CosmicMonitor.desktop    X-CosmicApplet=true entry the panel discovers
-```
-
-App ID: `dev.zanemy.CosmicMonitor`. Binary: `cosmic-monitor`.
-
-## Troubleshooting
-
-- **Text stacked vertically / only "CPU" visible** — applet window stuck at icon size. Fixed by wrapping the button in `applet.autosize_window(..)` and setting `Wrapping::None` on the label (`view()` in `src/main.rs`). Rebuild, reinstall, `killall cosmic-panel`.
-- **Applet not listed** — check `.desktop` installed under `/usr/local/share/applications/` and `killall cosmic-panel`.
-- **Run outside panel for debugging** — `RUST_LOG=debug cosmic-monitor` from a terminal.
-
-## Not implemented (ideas)
-
-Click popup with graphs, config (interval, metrics shown, units), per-interface selection, vertical panel layout, i18n.
+GPL-3.0-only — see [LICENSE](LICENSE).

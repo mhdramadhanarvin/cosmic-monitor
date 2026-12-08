@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 use std::time::{Duration, Instant};
 
-use cosmic::iced::{Rectangle, Subscription, time};
 use cosmic::iced::window::Id;
+use cosmic::iced::{Rectangle, Subscription, time};
 use cosmic::prelude::*;
 use cosmic::surface::action::{app_popup, destroy_popup};
 use cosmic::widget;
@@ -84,17 +86,13 @@ fn used(d: &sysinfo::Disk) -> u64 {
 }
 
 fn cpu_icon() -> cosmic::widget::icon::Handle {
-    cosmic::widget::icon::from_svg_bytes(
-        include_bytes!("../res/cpu-symbolic.svg").as_slice(),
-    )
-    .symbolic(true)
+    cosmic::widget::icon::from_svg_bytes(include_bytes!("../res/cpu-symbolic.svg").as_slice())
+        .symbolic(true)
 }
 
 fn mem_icon() -> cosmic::widget::icon::Handle {
-    cosmic::widget::icon::from_svg_bytes(
-        include_bytes!("../res/memory-symbolic.svg").as_slice(),
-    )
-    .symbolic(true)
+    cosmic::widget::icon::from_svg_bytes(include_bytes!("../res/memory-symbolic.svg").as_slice())
+        .symbolic(true)
 }
 
 fn bar<'a>(pct: f32, l: Level) -> Element<'a, Message> {
@@ -170,7 +168,9 @@ impl cosmic::Application for App {
                     .nets
                     .iter()
                     .filter(|(name, _)| name.as_str() != "lo")
-                    .fold((0, 0), |(r, t), (_, n)| (r + n.received(), t + n.transmitted()));
+                    .fold((0, 0), |(r, t), (_, n)| {
+                        (r + n.received(), t + n.transmitted())
+                    });
                 self.rx_rate = (rx as f64 / secs) as u64;
                 self.tx_rate = (tx as f64 / secs) as u64;
             }
@@ -197,7 +197,8 @@ impl cosmic::Application for App {
         let cpu_pct_val = format!("{:.0}%", self.cpu_pct);
         let cpu_level = level(self.cpu_pct, PCT_WARN, PCT_DANGER);
 
-        let mem_pct = (self.sys.used_memory() as f64 / self.sys.total_memory().max(1) as f64 * 100.0) as f32;
+        let mem_pct =
+            (self.sys.used_memory() as f64 / self.sys.total_memory().max(1) as f64 * 100.0) as f32;
         let mem_pct_val = format!("{:.0}%", mem_pct);
         let mem_level = level(mem_pct, PCT_WARN, PCT_DANGER);
 
@@ -205,7 +206,8 @@ impl cosmic::Application for App {
             let mut disk_pct = 0.0;
             for disk in self.disks.list() {
                 if disk.mount_point().to_string_lossy() == "/" {
-                    disk_pct = (used(disk) as f64 / disk.total_space().max(1) as f64 * 100.0) as f32;
+                    disk_pct =
+                        (used(disk) as f64 / disk.total_space().max(1) as f64 * 100.0) as f32;
                     break;
                 }
             }
@@ -213,25 +215,42 @@ impl cosmic::Application for App {
                 let first = &self.disks.list()[0];
                 disk_pct = (used(first) as f64 / first.total_space().max(1) as f64 * 100.0) as f32;
             }
-            (format!("{:.0}%", disk_pct), level(disk_pct, PCT_WARN, PCT_DANGER))
+            (
+                format!("{:.0}%", disk_pct),
+                level(disk_pct, PCT_WARN, PCT_DANGER),
+            )
         };
 
         let (temp_val, temp_level) = {
-            let max_temp = self.comps.iter().filter_map(|c| c.temperature()).max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0.0);
-            (format!("{:.0}°C", max_temp), level(max_temp, TEMP_WARN, TEMP_DANGER))
+            let max_temp = self
+                .comps
+                .iter()
+                .filter_map(|c| c.temperature())
+                .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+                .unwrap_or(0.0);
+            (
+                format!("{:.0}°C", max_temp),
+                level(max_temp, TEMP_WARN, TEMP_DANGER),
+            )
         };
 
         // Panel: grouped rows with 4px spacing within, 12px between pairs
         let cpu_row = widget::row![
             widget::icon(cpu_icon()).size(16),
-            applet.text(cpu_pct_val).class(tint(cpu_level)).wrapping(cosmic::iced::widget::text::Wrapping::None),
+            applet
+                .text(cpu_pct_val)
+                .class(tint(cpu_level))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
         ]
         .spacing(4)
         .align_y(cosmic::iced::Alignment::Center);
 
         let mem_row = widget::row![
             widget::icon(mem_icon()).size(16),
-            applet.text(mem_pct_val).class(tint(mem_level)).wrapping(cosmic::iced::widget::text::Wrapping::None),
+            applet
+                .text(mem_pct_val)
+                .class(tint(mem_level))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
         ]
         .spacing(4)
         .align_y(cosmic::iced::Alignment::Center);
@@ -239,7 +258,10 @@ impl cosmic::Application for App {
         let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
         let disk_row = widget::row![
             widget::icon(disk_icon.into()).size(16),
-            applet.text(disk_pct_val).class(tint(disk_level)).wrapping(cosmic::iced::widget::text::Wrapping::None),
+            applet
+                .text(disk_pct_val)
+                .class(tint(disk_level))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
         ]
         .spacing(4)
         .align_y(cosmic::iced::Alignment::Center);
@@ -247,7 +269,10 @@ impl cosmic::Application for App {
         let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
         let temp_row = widget::row![
             widget::icon(temp_icon.into()).size(16),
-            applet.text(temp_val).class(tint(temp_level)).wrapping(cosmic::iced::widget::text::Wrapping::None),
+            applet
+                .text(temp_val)
+                .class(tint(temp_level))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
         ]
         .spacing(4)
         .align_y(cosmic::iced::Alignment::Center);
@@ -255,7 +280,9 @@ impl cosmic::Application for App {
         let rx_icon = widget::icon::from_name("network-receive-symbolic").symbolic(true);
         let rx_row = widget::row![
             widget::icon(rx_icon.into()).size(16),
-            applet.text(fmt_rate(self.rx_rate)).wrapping(cosmic::iced::widget::text::Wrapping::None),
+            applet
+                .text(fmt_rate(self.rx_rate))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
         ]
         .spacing(4)
         .align_y(cosmic::iced::Alignment::Center);
@@ -263,23 +290,18 @@ impl cosmic::Application for App {
         let tx_icon = widget::icon::from_name("network-transmit-symbolic").symbolic(true);
         let tx_row = widget::row![
             widget::icon(tx_icon.into()).size(16),
-            applet.text(fmt_rate(self.tx_rate)).wrapping(cosmic::iced::widget::text::Wrapping::None),
+            applet
+                .text(fmt_rate(self.tx_rate))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
         ]
         .spacing(4)
         .align_y(cosmic::iced::Alignment::Center);
 
-        let row_content = widget::row![
-            cpu_row,
-            mem_row,
-            disk_row,
-            temp_row,
-            rx_row,
-            tx_row,
-        ]
-        .spacing(12)
-        .align_y(cosmic::iced::Alignment::Center);
+        let row_content = widget::row![cpu_row, mem_row, disk_row, temp_row, rx_row, tx_row,]
+            .spacing(12)
+            .align_y(cosmic::iced::Alignment::Center);
 
-        let have_popup = self.popup.clone();
+        let have_popup = self.popup;
         let padding = applet.suggested_padding(true).0;
         let btn = widget::button::custom(row_content)
             .class(cosmic::theme::Button::AppletIcon)
@@ -313,8 +335,14 @@ impl cosmic::Application for App {
                         Some(Box::new(move |state: &App| {
                             use cosmic::iced::{Length, alignment};
 
-                            let cpu_cores = state.sys.cpus().iter().map(|c| c.cpu_usage()).collect::<Vec<_>>();
-                            let high_core_count = cpu_cores.iter().filter(|&&pct| pct >= 80.0).count();
+                            let cpu_cores = state
+                                .sys
+                                .cpus()
+                                .iter()
+                                .map(|c| c.cpu_usage())
+                                .collect::<Vec<_>>();
+                            let high_core_count =
+                                cpu_cores.iter().filter(|&&pct| pct >= 80.0).count();
                             let cpu_pct = state.cpu_pct;
                             let cpu_level = level(cpu_pct, PCT_WARN, PCT_DANGER);
 
@@ -323,13 +351,21 @@ impl cosmic::Application for App {
                                 widget::icon(cpu_icon()).size(16),
                                 widget::text::heading("CPU"),
                                 widget::space().width(Length::Fill),
-                                state.core.applet.text(format!("{:.0}%", cpu_pct)).class(tint(cpu_level)),
+                                state
+                                    .core
+                                    .applet
+                                    .text(format!("{:.0}%", cpu_pct))
+                                    .class(tint(cpu_level)),
                             ]
                             .spacing(8)
                             .align_y(alignment::Vertical::Center);
 
                             let cpu_bar = bar(cpu_pct, cpu_level);
-                            let cpu_caption = widget::text::caption(format!("{} of {} cores ≥ 80%", high_core_count, cpu_cores.len()));
+                            let cpu_caption = widget::text::caption(format!(
+                                "{} of {} cores ≥ 80%",
+                                high_core_count,
+                                cpu_cores.len()
+                            ));
 
                             // Per-core grid: 4 cores per row
                             let mut cpu_grid_rows: Vec<Element<'_, Message>> = Vec::new();
@@ -342,14 +378,14 @@ impl cosmic::Application for App {
                                         widget::text::caption(format!("c{} {:.0}%", core_idx, pct))
                                             .class(tint(core_level))
                                             .width(Length::Fixed(72.0))
-                                            .into()
+                                            .into(),
                                     );
                                 }
                                 cpu_grid_rows.push(widget::row(row_items).spacing(4).into());
                             }
 
-                            let mut cpu_col = widget::column![cpu_header, cpu_bar, cpu_caption]
-                                .spacing(4);
+                            let mut cpu_col =
+                                widget::column![cpu_header, cpu_bar, cpu_caption].spacing(4);
                             for row in cpu_grid_rows {
                                 cpu_col = cpu_col.push(row);
                             }
@@ -357,51 +393,71 @@ impl cosmic::Application for App {
                             // Memory section
                             let mem_total = state.sys.total_memory();
                             let mem_used = state.sys.used_memory();
-                            let mem_pct = (mem_used as f64 / mem_total.max(1) as f64 * 100.0) as f32;
+                            let mem_pct =
+                                (mem_used as f64 / mem_total.max(1) as f64 * 100.0) as f32;
                             let mem_level = level(mem_pct, PCT_WARN, PCT_DANGER);
 
                             let mem_header = widget::row![
                                 widget::icon(mem_icon()).size(16),
                                 widget::text::heading("Memory"),
                                 widget::space().width(Length::Fill),
-                                state.core.applet.text(format!("{:.0}%", mem_pct)).class(tint(mem_level)),
+                                state
+                                    .core
+                                    .applet
+                                    .text(format!("{:.0}%", mem_pct))
+                                    .class(tint(mem_level)),
                             ]
                             .spacing(8)
                             .align_y(alignment::Vertical::Center);
 
                             let mem_bar = bar(mem_pct, mem_level);
-                            let mem_caption = widget::text::caption(format!("{} / {}", fmt_gb(mem_used), fmt_gb(mem_total)));
+                            let mem_caption = widget::text::caption(format!(
+                                "{} / {}",
+                                fmt_gb(mem_used),
+                                fmt_gb(mem_total)
+                            ));
 
-                            let mem_col = widget::column![mem_header, mem_bar, mem_caption].spacing(4);
+                            let mem_col =
+                                widget::column![mem_header, mem_bar, mem_caption].spacing(4);
 
                             // Disk section
                             let mut disk_items: Vec<Element<'_, Message>> = Vec::new();
                             for disk in state.disks.list() {
                                 if !disk.is_removable() && disk.total_space() > 0 {
                                     let disk_used = used(disk);
-                                    let disk_pct = (disk_used as f64 / disk.total_space() as f64 * 100.0) as f32;
+                                    let disk_pct = (disk_used as f64 / disk.total_space() as f64
+                                        * 100.0)
+                                        as f32;
                                     let disk_level = level(disk_pct, PCT_WARN, PCT_DANGER);
                                     let mount = disk.mount_point().to_string_lossy().to_string();
 
                                     let disk_header = widget::row![
                                         widget::text::caption(mount).width(Length::Fixed(100.0)),
                                         widget::space().width(Length::Fill),
-                                        state.core.applet.text(format!("{} / {} · {:.0}%", fmt_gb(disk_used), fmt_gb(disk.total_space()), disk_pct))
+                                        state
+                                            .core
+                                            .applet
+                                            .text(format!(
+                                                "{} / {} · {:.0}%",
+                                                fmt_gb(disk_used),
+                                                fmt_gb(disk.total_space()),
+                                                disk_pct
+                                            ))
                                             .class(tint(disk_level))
                                     ]
                                     .spacing(4);
 
-                                    disk_items.push(widget::column![
-                                        disk_header,
-                                        bar(disk_pct, disk_level),
-                                    ]
-                                    .spacing(4)
-                                    .into());
+                                    disk_items.push(
+                                        widget::column![disk_header, bar(disk_pct, disk_level),]
+                                            .spacing(4)
+                                            .into(),
+                                    );
                                 }
                             }
 
                             let disk_col = if !disk_items.is_empty() {
-                                let mut col = widget::column![widget::text::heading("Disk")].spacing(4);
+                                let mut col =
+                                    widget::column![widget::text::heading("Disk")].spacing(4);
                                 for item in disk_items {
                                     col = col.push(item);
                                 }
@@ -420,12 +476,17 @@ impl cosmic::Application for App {
                             }
 
                             let temp_col = if !temp_items.is_empty() {
-                                let mut col = widget::column![widget::text::heading("Temperature")].spacing(4);
+                                let mut col = widget::column![widget::text::heading("Temperature")]
+                                    .spacing(4);
                                 for (label, t, temp_level) in temp_items {
                                     let row = widget::row![
                                         widget::text::caption(label).width(Length::Fixed(100.0)),
                                         widget::space().width(Length::Fill),
-                                        state.core.applet.text(format!("{:.0}°C", t)).class(tint(temp_level))
+                                        state
+                                            .core
+                                            .applet
+                                            .text(format!("{:.0}°C", t))
+                                            .class(tint(temp_level))
                                     ]
                                     .spacing(4);
                                     col = col.push(row);
@@ -437,18 +498,27 @@ impl cosmic::Application for App {
 
                             // Network section
                             let net_col = widget::row![
-                                widget::icon(widget::icon::from_name("network-receive-symbolic").symbolic(true).into()).size(16),
+                                widget::icon(
+                                    widget::icon::from_name("network-receive-symbolic")
+                                        .symbolic(true)
+                                        .into()
+                                )
+                                .size(16),
                                 widget::text::body(fmt_rate(state.rx_rate)),
-                                widget::icon(widget::icon::from_name("network-transmit-symbolic").symbolic(true).into()).size(16),
+                                widget::icon(
+                                    widget::icon::from_name("network-transmit-symbolic")
+                                        .symbolic(true)
+                                        .into()
+                                )
+                                .size(16),
                                 widget::text::body(fmt_rate(state.tx_rate)),
                             ]
                             .spacing(8)
                             .align_y(alignment::Vertical::Center);
 
                             // Assemble popup
-                            let mut popup_col = widget::column![cpu_col, mem_col]
-                                .spacing(12)
-                                .padding(16);
+                            let mut popup_col =
+                                widget::column![cpu_col, mem_col].spacing(12).padding(16);
 
                             if let Some(d_col) = disk_col {
                                 popup_col = popup_col.push(widget::divider::horizontal::light());

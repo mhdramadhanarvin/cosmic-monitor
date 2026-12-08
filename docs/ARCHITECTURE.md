@@ -1,0 +1,196 @@
+# Architecture
+
+cosmic-monitor is a single-file COSMIC panel applet (Rust + libcosmic). This document describes the structure and how to extend it.
+
+## Data Flow
+
+```
+Every 1 second (Tick subscription)
+  ↓
+System refresh (CPU, memory, disk, temperature, network)
+  ↓
+Compute rates (cpu_pct, rx_rate, tx_rate)
+  ↓
+View: render panel (icons + values) or detail popup
+  ↓
+In view(), compute mem %, disk %, temp max from sys/disks/comps
+```
+
+## App State
+
+| Field | Type | Purpose |
+|-------|------|---------|
+| `core` | `cosmic::Core` | COSMIC framework state |
+| `sys` | `System` | CPU, memory stats |
+| `nets` | `Networks` | Network interfaces |
+| `disks` | `Disks` | Mounted disks |
+| `comps` | `Components` | Temperature sensors |
+| `last` | `Instant` | Time of last refresh (for rate calc) |
+| `cpu_pct` | `f32` | Global CPU % |
+| `rx_rate` | `u64` | Bytes/s received |
+| `tx_rate` | `u64` | Bytes/s transmitted |
+| `popup` | `Option<Id>` | Active popup window ID |
+
+## Message Enum
+
+| Variant | Purpose |
+|---------|---------|
+| `Tick` | Refresh system stats (fires every 1s) |
+| `PopupClosed(Id)` | User closed detail popup |
+| `Surface(cosmic::surface::Action<Message>)` | Popup open/close action |
+
+## Thresholds & Levels
+
+| Metric | Warn | Danger | Unit |
+|--------|------|--------|------|
+| CPU / Memory / Disk | 70% | 90% | % |
+| Temperature | 70°C | 85°C | °C |
+
+Level enum:
+
+```rust
+enum Level { Ok, Warn, Danger }
+
+fn level(v: f32, warn: f32, danger: f32) -> Level
+```
+
+Color mapping (`tint` function):
+
+| Level | Color |
+|-------|-------|
+| `Ok` | Default text |
+| `Warn` | Theme warning color |
+| `Danger` | Theme destructive/red color |
+
+## Helper Functions
+
+| Function | Returns | Purpose |
+|----------|---------|---------|
+| `level(v, warn, danger)` | `Level` | Categorize a value by thresholds |
+| `tint(level)` | `cosmic::theme::Text` | Style for a level |
+| `warn_style(theme)` | `text::Style` | Warning text style (extracted from theme) |
+| `danger_style(theme)` | `text::Style` | Danger text style |
+| `used(disk)` | `u64` | Total - available bytes on disk |
+| `fmt_gb(bytes)` | `String` | Format bytes as "X.X GB" (1000-based) |
+| `fmt_rate(bytes_per_s)` | `String` | Format bytes/s as bits/s: "X.X Gbps", "X Mbps", etc. (1000-based); tested in `fmt_rate_units` |
+| `bar(pct, level)` | `Element` | Progress bar with level-based color |
+| `cpu_icon()` | `cosmic::widget::icon::Handle` | CPU icon from bundled SVG `res/cpu-symbolic.svg` |
+| `mem_icon()` | `cosmic::widget::icon::Handle` | Memory icon from bundled SVG `res/memory-symbolic.svg` |
+
+## Panel Layout
+
+One row of 6 icon + value pairs, 4px spacing within each pair, 12px between pairs:
+
+```
+[CPU icon] 25%  [Mem icon] 20%  [Disk icon] 15%  [Temp icon] 55°C  [RX icon] 1.2Mbps  [TX icon] 850Kbps
+```
+
+Wrapped in a button that toggles the detail popup on click.
+
+### Popup Toggle Mechanism
+- Button uses `on_press_with_rectangle` to capture click bounds.
+- If `popup` is `Some(id)` → send `Message::Surface(destroy_popup(id))`.
+- If `popup` is `None` → send `Message::Surface(app_popup::<App>(...))`:
+  - Create new `Id::unique()` and store in `state.popup`.
+  - Position popup using `get_popup_settings()` with anchor_rect calculated from button bounds.
+  - Render popup content in a closure (see below).
+- `on_close_requested(id)` callback sends `Message::PopupClosed(id)` to clear `state.popup`.
+- `Message::Surface(a)` forwarded as `cosmic::Action::Surface(a)`.
+
+## Detail Popup
+
+Sections stacked vertically with dividers between (CPU, Memory, Disk, Temperature, Network):
+
+### CPU Section
+- Header: CPU icon + "CPU" text + fill space + percentage with level color
+- Bar: progress bar matching level
+- Caption: "N of M cores ≥ 80%"
+- Per-core grid: 4 cores per row, labeled "c0 25%", "c1 18%", etc., colored by level
+
+### Memory Section
+- Header: Mem icon + "Memory" + fill + percentage
+- Bar: progress bar
+- Caption: "X.X GB / Y.Y GB"
+
+### Disk Section
+(only if non-removable disks exist)
+- Heading: "Disk"
+- Per-disk rows: mount point (left-aligned, 100px wide) + fill space + "X.X GB / Y.Y GB · Z%"
+- Bar under each disk row
+
+### Temperature Section
+(only if sensors expose temperature)
+- Heading: "Temperature"
+- Per-sensor rows: label (100px fixed) + fill space + temperature with level color
+- Shows all sensors; hidden if no sensors found
+
+### Network Section
+- RX icon + rate + TX icon + rate (single left-aligned row, 8px spacing)
+
+## Icons
+
+### Bundled SVGs
+- `res/cpu-symbolic.svg` — CPU (bundled as bytes in binary)
+- `res/memory-symbolic.svg` — Memory (bundled)
+
+**SVG Requirements**: Bundled SVGs must use only `fill="#000"` shapes, with holes created via `fill-rule="evenodd"`. Any white fills render solid after symbolic recolor.
+
+### Theme Icons (symbolic, recolored by theme)
+- `drive-harddisk-symbolic` — Disk
+- `temperature-symbolic` — Temperature
+- `network-receive-symbolic` — Download
+- `network-transmit-symbolic` — Upload
+
+**Note**: Icon colors use symbolic recolor; if an icon appears blank or miscolored, the theme may not expose the symbolic properly.
+
+## Extending: Add a New Metric
+
+1. **Add field to `App` struct**:
+   ```rust
+   my_metric: SomeType,
+   ```
+
+2. **Initialize in `init()`**:
+   ```rust
+   my_metric: Default::default(),
+   ```
+
+3. **Refresh in `update()` on `Tick` message**:
+   ```rust
+   self.my_metric = /* calculated from self.sys, self.disks, etc. */
+   ```
+
+4. **Render in panel** (in `view()` panel row section):
+   - Add a row with icon + formatted value.
+   - Calculate level and apply color with `tint()`.
+
+5. **Add popup section** (in `view()` before `// Assemble popup` comment):
+   - Add a column with heading, bar, details.
+   - Apply level coloring consistently.
+
+6. **Update docs**:
+   - docs/USAGE.md: add metric to thresholds table.
+   - docs/ARCHITECTURE.md: document the new field and logic.
+   - CHANGELOG.md: note the addition under `[Unreleased]`.
+
+7. **Test**:
+   - If logic is non-trivial, add a test (e.g., `#[test] fn my_metric_calculation()`).
+   - Run `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && cargo build --release`.
+
+## Tests
+
+Located at the end of `src/main.rs`:
+
+- `fmt_rate_units` — Verify rate formatting (bps, Kbps, Mbps, Gbps)
+- `level_boundaries` — Verify level thresholds (Ok/Warn/Danger)
+- `fmt_gb_test` — Verify GB formatting
+
+Run: `cargo test`.
+
+## Desktop Entry
+
+`res/dev.zanemy.CosmicMonitor.desktop`:
+- App ID: `dev.zanemy.CosmicMonitor`
+- Binary name: `cosmic-monitor`
+- Keywords: COSMIC, Applet, CPU, Memory, Disk, Temperature, Network, Monitor
+- Marked for panel discovery: `X-CosmicApplet=true`
