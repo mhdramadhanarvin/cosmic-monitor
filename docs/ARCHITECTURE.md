@@ -79,7 +79,8 @@ Color mapping (`tint` function):
 | Function | Returns | Purpose |
 |----------|---------|---------|
 | `level(v, warn, danger)` | `Level` | Categorize a value by thresholds |
-| `tint(level)` | `cosmic::theme::Text` | Style for a level |
+| `tint(level)` | `cosmic::theme::Text` | Text color style for a level (Ok/Warn/Danger) |
+| `icon_tint(level)` | `cosmic::theme::Svg` | Icon color style for a level (used in compact mode) |
 | `warn_style(theme)` | `text::Style` | Warning text style (extracted from theme) |
 | `danger_style(theme)` | `text::Style` | Danger text style |
 | `used(disk)` | `u64` | Total - available bytes on disk |
@@ -95,13 +96,19 @@ Color mapping (`tint` function):
 
 ## Panel Layout
 
-One row of 6 icon + value pairs, 4px spacing within each pair, 12px between pairs:
+**Standard mode** (default): One row of 6 icon + value pairs, 4px spacing within each pair, 12px between pairs:
 
 ```
 [CPU icon] 25%  [Mem icon] 20%  [Disk icon] 15%  [Temp icon] 55°C  [RX icon] 1.2Mbps  [TX icon] 850Kbps
 ```
 
-Wrapped in a button that toggles the detail popup on click.
+**Compact mode** (`config.compact = true`): Icon-only display, no text values, network rates omitted:
+
+```
+[CPU icon]  [Mem icon]  [Disk icon]  [Temp icon]
+```
+
+Icons are colorized by level (Ok=default, Warn=warning color, Danger=destructive color). Both modes wrapped in a button that toggles the detail popup on click.
 
 ### Popup Toggle Mechanism
 - Button uses `on_press_with_rectangle` to capture click bounds.

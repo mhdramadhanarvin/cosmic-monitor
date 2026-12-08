@@ -2,8 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use cosmic::cosmic_config::{self, CosmicConfigEntry};
 use cosmic::cosmic_config::cosmic_config_derive::CosmicConfigEntry as CosmicConfigEntryDerive;
+use cosmic::cosmic_config::{self, CosmicConfigEntry};
 use cosmic::iced::window::Id;
 use cosmic::iced::{Rectangle, Subscription, time};
 use cosmic::prelude::*;
@@ -429,62 +429,97 @@ impl cosmic::Application for App {
 
         // Panel: grouped rows with 4px spacing within, 12px between pairs
         let mut panel_row = widget::row::with_capacity(6);
+        let compact = self.config.compact;
 
         if self.config.show_cpu {
-            let cpu_row = widget::row![
-                widget::icon(cpu_icon()).size(16),
-                applet
-                    .text(cpu_pct_val)
-                    .class(tint(cpu_level))
-                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
-            ]
-            .spacing(4)
-            .align_y(cosmic::iced::Alignment::Center);
-            panel_row = panel_row.push(cpu_row);
+            if compact {
+                panel_row = panel_row.push(
+                    widget::icon(cpu_icon())
+                        .size(16)
+                        .class(icon_tint(cpu_level)),
+                );
+            } else {
+                let cpu_row = widget::row![
+                    widget::icon(cpu_icon()).size(16),
+                    applet
+                        .text(cpu_pct_val)
+                        .class(tint(cpu_level))
+                        .wrapping(cosmic::iced::widget::text::Wrapping::None),
+                ]
+                .spacing(4)
+                .align_y(cosmic::iced::Alignment::Center);
+                panel_row = panel_row.push(cpu_row);
+            }
         }
 
         if self.config.show_mem {
-            let mem_row = widget::row![
-                widget::icon(mem_icon()).size(16),
-                applet
-                    .text(mem_pct_val)
-                    .class(tint(mem_level))
-                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
-            ]
-            .spacing(4)
-            .align_y(cosmic::iced::Alignment::Center);
-            panel_row = panel_row.push(mem_row);
+            if compact {
+                panel_row = panel_row.push(
+                    widget::icon(mem_icon())
+                        .size(16)
+                        .class(icon_tint(mem_level)),
+                );
+            } else {
+                let mem_row = widget::row![
+                    widget::icon(mem_icon()).size(16),
+                    applet
+                        .text(mem_pct_val)
+                        .class(tint(mem_level))
+                        .wrapping(cosmic::iced::widget::text::Wrapping::None),
+                ]
+                .spacing(4)
+                .align_y(cosmic::iced::Alignment::Center);
+                panel_row = panel_row.push(mem_row);
+            }
         }
 
         if self.config.show_disk {
-            let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
-            let disk_row = widget::row![
-                widget::icon(disk_icon.into()).size(16),
-                applet
-                    .text(disk_pct_val)
-                    .class(tint(disk_level))
-                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
-            ]
-            .spacing(4)
-            .align_y(cosmic::iced::Alignment::Center);
-            panel_row = panel_row.push(disk_row);
+            if compact {
+                let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
+                panel_row = panel_row.push(
+                    widget::icon(disk_icon.into())
+                        .size(16)
+                        .class(icon_tint(disk_level)),
+                );
+            } else {
+                let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
+                let disk_row = widget::row![
+                    widget::icon(disk_icon.into()).size(16),
+                    applet
+                        .text(disk_pct_val)
+                        .class(tint(disk_level))
+                        .wrapping(cosmic::iced::widget::text::Wrapping::None),
+                ]
+                .spacing(4)
+                .align_y(cosmic::iced::Alignment::Center);
+                panel_row = panel_row.push(disk_row);
+            }
         }
 
         if self.config.show_temp {
-            let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
-            let temp_row = widget::row![
-                widget::icon(temp_icon.into()).size(16),
-                applet
-                    .text(temp_val)
-                    .class(tint(temp_level))
-                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
-            ]
-            .spacing(4)
-            .align_y(cosmic::iced::Alignment::Center);
-            panel_row = panel_row.push(temp_row);
+            if compact {
+                let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
+                panel_row = panel_row.push(
+                    widget::icon(temp_icon.into())
+                        .size(16)
+                        .class(icon_tint(temp_level)),
+                );
+            } else {
+                let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
+                let temp_row = widget::row![
+                    widget::icon(temp_icon.into()).size(16),
+                    applet
+                        .text(temp_val)
+                        .class(tint(temp_level))
+                        .wrapping(cosmic::iced::widget::text::Wrapping::None),
+                ]
+                .spacing(4)
+                .align_y(cosmic::iced::Alignment::Center);
+                panel_row = panel_row.push(temp_row);
+            }
         }
 
-        if self.config.show_net {
+        if self.config.show_net && !compact {
             let rx_icon = widget::icon::from_name("network-receive-symbolic").symbolic(true);
             let rx_row = widget::row![
                 widget::icon(rx_icon.into()).size(16),
@@ -549,7 +584,9 @@ impl cosmic::Application for App {
                             if state.show_settings {
                                 let col = widget::column![
                                     widget::text::heading("Settings"),
-                                    widget::text::caption("Customize thresholds and display options here"),
+                                    widget::text::caption(
+                                        "Customize thresholds and display options here"
+                                    ),
                                 ]
                                 .spacing(12)
                                 .padding(16);
@@ -874,7 +911,6 @@ impl cosmic::Application for App {
         Some(cosmic::applet::style())
     }
 }
-
 
 /// Bytes/s to a bits/s string, 1000-based units.
 fn fmt_rate(bytes_per_s: u64) -> String {

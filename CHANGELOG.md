@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Persistent config with cosmic-config**: thresholds, refresh rate, metric visibility, and system monitor command persisted across restarts.
 - Settings button (gear icon) in popup footer to access configuration panel.
 - System Monitor button in popup footer to launch external system monitor (configurable command).
+- **Compact icon-only panel mode**: toggle `compact` in config to show only metric icons (no text values or network rates).
+- Icon-tint function for coloring icons by level (OK/Warn/Danger) in compact mode.
 
 ### Changed
 - Panel metrics now hidden/shown based on `show_cpu`, `show_mem`, `show_disk`, `show_temp`, `show_net` config toggles.
