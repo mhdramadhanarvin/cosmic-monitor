@@ -19,20 +19,21 @@
 | Network (Rx) | — | — | Mbps | Bits/s, 1000-based, excludes loopback |
 | Network (Tx) | — | — | Mbps | Bits/s, 1000-based, excludes loopback |
 
-### Customize Thresholds
+### Settings
 
-Thresholds are now persisted with cosmic-config. Defaults:
-- CPU/Memory/Disk: warn 70%, danger 90%
-- Temperature: warn 70°C, danger 85°C
-- Refresh interval: 1s (range 1-10s)
+Open settings via the **gear icon** in the popup footer. Settings are persisted with cosmic-config and auto-reloaded. Config path: `~/.config/cosmic/dev.zanemy.CosmicMonitor/v1/`.
 
-Config is saved to `~/.config/dev.zanemy.CosmicMonitor/` and reloaded on change. Full settings UI coming in future steps.
+**Available settings:**
+- **Panel**: Show CPU, memory, disk, temperature, network; compact (icons only); refresh interval (1-10s, default 1s)
+- **Thresholds**: usage warn/danger % (default 70/90), temp warn/danger °C (default 70/85)
+- **Alerts**: enable danger notifications, notify after (s) (default 30s, range 5-600s)
+- **System monitor command**: executable to launch (default "cosmic-monitor")
 
 ## Troubleshooting
 
 | Issue | Solution |
 |-------|----------|
-| **System Monitor button opens this applet instead** | Binary name collision: this applet is `cosmic-monitor`, but default monitor_cmd setting also uses that name. Workaround: reinstall after v0.2 (renamed to `cosmic-monitor-applet`), or set System Monitor Command to a different monitor (e.g., `gnome-system-monitor`, `baobab`). |
+| **System Monitor button opens this applet instead** | Binary name collision: this applet is currently `cosmic-monitor`, but default monitor_cmd setting also uses that name. Workaround: reinstall after v0.2 (renamed to `cosmic-ext-applet-monitor`), or set System Monitor Command to a different monitor (e.g., `gnome-system-monitor`, `observatory`). |
 | **Text stacked vertically / only "CPU" visible** | Applet window stuck at icon size. Fix lives in `view()`: `applet.autosize_window(..)` + `Wrapping::None`. Rebuild (`cargo build --release`), reinstall, then `killall cosmic-panel`. |
 | **Applet not listed** | Ensure `.desktop` file is in `/usr/local/share/applications/`. Check with `ls -la /usr/local/share/applications/dev.zanemy.CosmicMonitor.desktop`. Run `killall cosmic-panel` to force a refresh. |
 | **Applet crashes or won't load** | Run outside panel for debug logs: `RUST_LOG=debug cosmic-monitor`. Attach output to bug reports. |

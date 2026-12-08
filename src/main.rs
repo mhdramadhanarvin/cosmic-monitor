@@ -430,117 +430,48 @@ impl cosmic::Application for App {
         // Panel: grouped rows with 4px spacing within, 12px between pairs
         let mut panel_row = widget::row::with_capacity(6);
         let compact = self.config.compact;
-
-        if self.config.show_cpu {
+        use cosmic::iced::widget::text::Wrapping;
+        let pair = |handle: cosmic::widget::icon::Handle,
+                    text: String,
+                    l: Level|
+         -> Element<'_, Message> {
             if compact {
-                panel_row = panel_row.push(
-                    widget::icon(cpu_icon())
-                        .size(16)
-                        .class(icon_tint(cpu_level)),
-                );
+                widget::icon(handle).size(16).class(icon_tint(l)).into()
             } else {
-                let cpu_row = widget::row![
-                    widget::icon(cpu_icon()).size(16),
-                    applet
-                        .text(cpu_pct_val)
-                        .class(tint(cpu_level))
-                        .wrapping(cosmic::iced::widget::text::Wrapping::None),
+                widget::row![
+                    widget::icon(handle).size(16),
+                    applet.text(text).class(tint(l)).wrapping(Wrapping::None),
                 ]
                 .spacing(4)
-                .align_y(cosmic::iced::Alignment::Center);
-                panel_row = panel_row.push(cpu_row);
+                .align_y(cosmic::iced::Alignment::Center)
+                .into()
             }
+        };
+
+        if self.config.show_cpu {
+            panel_row = panel_row.push(pair(cpu_icon(), cpu_pct_val, cpu_level));
         }
 
         if self.config.show_mem {
-            if compact {
-                panel_row = panel_row.push(
-                    widget::icon(mem_icon())
-                        .size(16)
-                        .class(icon_tint(mem_level)),
-                );
-            } else {
-                let mem_row = widget::row![
-                    widget::icon(mem_icon()).size(16),
-                    applet
-                        .text(mem_pct_val)
-                        .class(tint(mem_level))
-                        .wrapping(cosmic::iced::widget::text::Wrapping::None),
-                ]
-                .spacing(4)
-                .align_y(cosmic::iced::Alignment::Center);
-                panel_row = panel_row.push(mem_row);
-            }
+            panel_row = panel_row.push(pair(mem_icon(), mem_pct_val, mem_level));
         }
 
         if self.config.show_disk {
-            if compact {
-                let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
-                panel_row = panel_row.push(
-                    widget::icon(disk_icon.into())
-                        .size(16)
-                        .class(icon_tint(disk_level)),
-                );
-            } else {
-                let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
-                let disk_row = widget::row![
-                    widget::icon(disk_icon.into()).size(16),
-                    applet
-                        .text(disk_pct_val)
-                        .class(tint(disk_level))
-                        .wrapping(cosmic::iced::widget::text::Wrapping::None),
-                ]
-                .spacing(4)
-                .align_y(cosmic::iced::Alignment::Center);
-                panel_row = panel_row.push(disk_row);
-            }
+            let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
+            panel_row = panel_row.push(pair(disk_icon.into(), disk_pct_val, disk_level));
         }
 
         if self.config.show_temp {
-            if compact {
-                let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
-                panel_row = panel_row.push(
-                    widget::icon(temp_icon.into())
-                        .size(16)
-                        .class(icon_tint(temp_level)),
-                );
-            } else {
-                let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
-                let temp_row = widget::row![
-                    widget::icon(temp_icon.into()).size(16),
-                    applet
-                        .text(temp_val)
-                        .class(tint(temp_level))
-                        .wrapping(cosmic::iced::widget::text::Wrapping::None),
-                ]
-                .spacing(4)
-                .align_y(cosmic::iced::Alignment::Center);
-                panel_row = panel_row.push(temp_row);
-            }
+            let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
+            panel_row = panel_row.push(pair(temp_icon.into(), temp_val, temp_level));
         }
 
         if self.config.show_net && !compact {
             let rx_icon = widget::icon::from_name("network-receive-symbolic").symbolic(true);
-            let rx_row = widget::row![
-                widget::icon(rx_icon.into()).size(16),
-                applet
-                    .text(fmt_rate(self.rx_rate))
-                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
-            ]
-            .spacing(4)
-            .align_y(cosmic::iced::Alignment::Center);
-            panel_row = panel_row.push(rx_row);
+            panel_row = panel_row.push(pair(rx_icon.into(), fmt_rate(self.rx_rate), Level::Ok));
 
             let tx_icon = widget::icon::from_name("network-transmit-symbolic").symbolic(true);
-            let tx_row = widget::row![
-                widget::icon(tx_icon.into()).size(16),
-                applet
-                    .text(fmt_rate(self.tx_rate))
-                    .wrapping(cosmic::iced::widget::text::Wrapping::None),
-            ]
-            .spacing(4)
-            .align_y(cosmic::iced::Alignment::Center);
-            panel_row = panel_row.push(tx_row);
+            panel_row = panel_row.push(pair(tx_icon.into(), fmt_rate(self.tx_rate), Level::Ok));
         }
 
         let row_content = panel_row
@@ -582,13 +513,111 @@ impl cosmic::Application for App {
                             use cosmic::iced::{Length, alignment};
 
                             if state.show_settings {
+                                let cfg = &state.config;
+                                let tog =
+                                    |title: &'static str, on: bool, f: fn(&mut Config, bool)| {
+                                        let c = cfg.clone();
+                                        widget::settings::item(
+                                            title,
+                                            widget::toggler(on).on_toggle(move |v| {
+                                                let mut c = c.clone();
+                                                f(&mut c, v);
+                                                Message::SetConfig(c)
+                                            }),
+                                        )
+                                    };
+                                let spin_f =
+                                    |title: &'static str, v: f32, f: fn(&mut Config, f32)| {
+                                        let c = cfg.clone();
+                                        widget::settings::item(
+                                            title,
+                                            widget::spin_button(
+                                                format!("{v:.0}"),
+                                                v,
+                                                5.0,
+                                                0.0,
+                                                100.0,
+                                                move |n| {
+                                                    let mut c = c.clone();
+                                                    f(&mut c, n);
+                                                    Message::SetConfig(c)
+                                                },
+                                            ),
+                                        )
+                                    };
+                                let spin_u =
+                                    |title: &'static str,
+                                     v: u64,
+                                     step: u64,
+                                     min: u64,
+                                     max: u64,
+                                     f: fn(&mut Config, u64)| {
+                                        let c = cfg.clone();
+                                        widget::settings::item(
+                                            title,
+                                            widget::spin_button(
+                                                v.to_string(),
+                                                v as f32,
+                                                step as f32,
+                                                min as f32,
+                                                max as f32,
+                                                move |n| {
+                                                    let mut c = c.clone();
+                                                    f(&mut c, n as u64);
+                                                    Message::SetConfig(c)
+                                                },
+                                            ),
+                                        )
+                                    };
+                                let cmd_cfg = cfg.clone();
                                 let col = widget::column![
-                                    widget::text::heading("Settings"),
-                                    widget::text::caption(
-                                        "Customize thresholds and display options here"
+                                    widget::row![
+                                        widget::text::heading("Settings"),
+                                        widget::space().width(Length::Fill),
+                                        widget::button::text("Done")
+                                            .on_press(Message::ToggleSettings),
+                                    ]
+                                    .align_y(alignment::Vertical::Center),
+                                    widget::text::caption("Panel"),
+                                    tog("Show CPU", cfg.show_cpu, |c, v| c.show_cpu = v),
+                                    tog("Show memory", cfg.show_mem, |c, v| c.show_mem = v),
+                                    tog("Show disk", cfg.show_disk, |c, v| c.show_disk = v),
+                                    tog("Show temperature", cfg.show_temp, |c, v| c.show_temp = v),
+                                    tog("Show network", cfg.show_net, |c, v| c.show_net = v),
+                                    tog("Compact (icons only)", cfg.compact, |c, v| c.compact = v),
+                                    spin_u("Refresh (s)", cfg.interval_secs, 1, 1, 10, |c, v| c
+                                        .interval_secs =
+                                        v),
+                                    widget::divider::horizontal::light(),
+                                    widget::text::caption("Thresholds"),
+                                    spin_f("Usage warn %", cfg.pct_warn, |c, v| c.pct_warn = v),
+                                    spin_f("Usage danger %", cfg.pct_danger, |c, v| c.pct_danger =
+                                        v),
+                                    spin_f("Temp warn °C", cfg.temp_warn, |c, v| c.temp_warn = v),
+                                    spin_f("Temp danger °C", cfg.temp_danger, |c, v| c
+                                        .temp_danger =
+                                        v),
+                                    widget::divider::horizontal::light(),
+                                    widget::text::caption("Alerts"),
+                                    tog("Danger notifications", cfg.notify, |c, v| c.notify = v),
+                                    spin_u(
+                                        "Notify after (s)",
+                                        cfg.notify_after_secs,
+                                        5,
+                                        5,
+                                        600,
+                                        |c, v| c.notify_after_secs = v
                                     ),
+                                    widget::divider::horizontal::light(),
+                                    widget::text::caption("System monitor command"),
+                                    widget::text_input("cosmic-monitor", &cfg.monitor_cmd)
+                                        .on_input(move |s| {
+                                            let mut c = cmd_cfg.clone();
+                                            c.monitor_cmd = s;
+                                            Message::SetConfig(c)
+                                        }),
                                 ]
-                                .spacing(12)
+                                .spacing(8)
                                 .padding(16);
                                 return Element::from(state.core.applet.popup_container(col))
                                     .map(cosmic::Action::App);

@@ -108,7 +108,7 @@ Color mapping (`tint` function):
 [CPU icon]  [Mem icon]  [Disk icon]  [Temp icon]
 ```
 
-Icons are colorized by level (Ok=default, Warn=warning color, Danger=destructive color). Both modes wrapped in a button that toggles the detail popup on click.
+Both modes use the `pair` helper closure: compact renders only the colorized icon (via `icon_tint(level)`), standard renders an icon + text value row (via `tint(level)` for text color). Network rates (Rx/Tx) use `Level::Ok` (default text color) since they have no thresholds. Both modes wrapped in a button that toggles the detail popup on click.
 
 ### Popup Toggle Mechanism
 - Button uses `on_press_with_rectangle` to capture click bounds.
@@ -160,6 +160,20 @@ Sections stacked vertically with dividers between (CPU, Memory, Disk, Temperatur
 ### Footer
 - Divider
 - Uptime: "Up 3d 4h" or "Up 4h 12m" or "Up 12m"
+- System Monitor button (launches monitor_cmd)
+- Settings gear button (toggles settings panel)
+
+### Settings View
+
+When `state.show_settings` is true, the popup displays a scrollable settings panel instead of metrics:
+
+- **Header**: "Settings" title + "Done" button to close
+- **Panel section**: togglers for Show CPU/memory/disk/temperature/network, Compact mode, and spin button for Refresh (s)
+- **Thresholds section**: spin buttons for Usage warn/danger %, Temp warn/danger °C (all in range 0-100 or 0-150, step 5.0)
+- **Alerts section**: toggler for Danger notifications, spin button for Notify after (s) (range 5-600, step 5)
+- **System monitor command section**: text input for monitor_cmd (placeholder "cosmic-monitor")
+
+Each toggler/spin button sends `Message::SetConfig(Config)` via closures that clone the config, modify one field, and validate (pct_danger >= pct_warn, temp_danger >= temp_warn, interval_secs ∈ [1,10]). Persistence is automatic via the config watcher subscription.
 
 ## Icons
 
