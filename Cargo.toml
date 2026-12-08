@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-sysinfo = { version = "0.38", default-features = false, features = ["system", "network"] }
+sysinfo = { version = "0.38", default-features = false, features = ["system", "network", "disk", "component"] }
 
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
