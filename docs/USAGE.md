@@ -13,6 +13,7 @@
 | Load Average | — | — | — | 1-min, 5-min, 15-min shown in popup CPU section |
 | Disk (/) | 70% | 90% | % | Root partition; all non-removable disks shown in popup |
 | Disk I/O | — | — | B/s | Read/Write rates shown in popup Disk section header |
+| Processes (top 5) | — | — | % CPU, GB RAM | Sorted by CPU usage (highest first); shown in popup Processes section |
 | Temperature | 70°C | 85°C | °C | Maximum across all sensors; individual sensors in popup |
 | Uptime | — | — | — | Shown in popup footer as "Up 3d 4h" or similar |
 | Network (Rx) | — | — | Mbps | Bits/s, 1000-based, excludes loopback |

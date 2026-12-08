@@ -13,11 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swap usage displayed in popup Memory section (if system has swap).
 - Load average (1-min, 5-min, 15-min) displayed in popup CPU section.
 - System uptime displayed in popup footer as "Up 3d 4h" or "Up 4h 12m" etc.
+- Top 5 processes by CPU usage displayed in popup Processes section (CPU%, memory per process).
 
 ### Changed
 - Compute memory, disk, and temperature metrics in `update(Tick)` instead of `view()` for better separation of concerns. `view()` and popup now read from stored fields.
 - Disk listings now use only real filesystems, deduplicated by disk name.
 - Popup sections now all separated by dividers for consistent visual layout.
+- Process list refreshed in `update(Tick)` only when popup is visible (CPU/memory refresh for top 5).
 
 ## [0.1.0] — 2026-12-08
 

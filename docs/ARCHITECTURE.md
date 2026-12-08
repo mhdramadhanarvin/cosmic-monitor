@@ -124,10 +124,15 @@ Sections stacked vertically with dividers between (CPU, Memory, Disk, Temperatur
 - Swap info (if available): "Swap X.X GB / Y.Y GB"
 
 ### Disk Section
-(only if non-removable disks exist)
-- Heading: "Disk"
+(only if real disks exist)
+- Header row: "Disk" + fill space + "R <rate>  W <rate>" (read/write I/O rates)
 - Per-disk rows: mount point (left-aligned, 100px wide) + fill space + "X.X GB / Y.Y GB · Z%"
 - Bar under each disk row
+
+### Processes Section
+(only if processes exist; sorted by CPU % desc, top 5)
+- Heading: "Processes"
+- Per-process rows: name (left-aligned, fill) + CPU % (48px) + memory in GB (64px)
 
 ### Temperature Section
 (only if sensors expose temperature)

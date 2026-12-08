@@ -218,6 +218,18 @@ impl cosmic::Application for App {
                 self.comps.refresh(true);
                 self.nets.refresh(true);
 
+                // ponytail: only refresh processes when popup is open; first tick after popup opens
+                // shows 0% (sysinfo needs two samples). Keep refreshing always if that bothers users.
+                if self.popup.is_some() {
+                    self.sys.refresh_processes_specifics(
+                        sysinfo::ProcessesToUpdate::All,
+                        true,
+                        sysinfo::ProcessRefreshKind::nothing()
+                            .with_cpu()
+                            .with_memory(),
+                    );
+                }
+
                 let secs = self.last.elapsed().as_secs_f64().max(0.001);
                 self.last = Instant::now();
 
@@ -562,6 +574,43 @@ impl cosmic::Application for App {
                                 None
                             };
 
+                            // Processes section (top 5 by CPU)
+                            let mut procs: Vec<_> = state.sys.processes().values().collect();
+                            procs.sort_by(|a, b| {
+                                b.cpu_usage()
+                                    .partial_cmp(&a.cpu_usage())
+                                    .unwrap_or(std::cmp::Ordering::Equal)
+                            });
+                            let ncores = state.sys.cpus().len().max(1) as f32;
+                            let mut proc_items: Vec<Element<'_, Message>> = Vec::new();
+                            for proc in procs.iter().take(5) {
+                                let cpu_pct = proc.cpu_usage() / ncores;
+                                let mem_bytes = proc.memory();
+                                let proc_row = widget::row![
+                                    widget::text::caption(
+                                        proc.name().to_string_lossy().to_string()
+                                    )
+                                    .width(Length::Fill),
+                                    widget::text::caption(format!("{:.0}%", cpu_pct))
+                                        .width(Length::Fixed(48.0)),
+                                    widget::text::caption(fmt_gb(mem_bytes))
+                                        .width(Length::Fixed(64.0)),
+                                ]
+                                .spacing(4);
+                                proc_items.push(proc_row.into());
+                            }
+
+                            let proc_col = if !proc_items.is_empty() {
+                                let mut col =
+                                    widget::column![widget::text::heading("Processes")].spacing(4);
+                                for item in proc_items {
+                                    col = col.push(item);
+                                }
+                                Some(col)
+                            } else {
+                                None
+                            };
+
                             // Temperature section
                             let mut temp_items = Vec::new();
                             for comp in state.comps.iter() {
@@ -621,6 +670,11 @@ impl cosmic::Application for App {
                             if let Some(d_col) = disk_col {
                                 popup_col = popup_col.push(widget::divider::horizontal::light());
                                 popup_col = popup_col.push(d_col);
+                            }
+
+                            if let Some(p_col) = proc_col {
+                                popup_col = popup_col.push(widget::divider::horizontal::light());
+                                popup_col = popup_col.push(p_col);
                             }
 
                             if let Some(t_col) = temp_col {
