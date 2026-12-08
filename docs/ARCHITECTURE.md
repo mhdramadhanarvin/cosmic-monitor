@@ -27,6 +27,9 @@ In view(), compute mem %, disk %, temp max from sys/disks/comps
 | `comps` | `Components` | Temperature sensors |
 | `last` | `Instant` | Time of last refresh (for rate calc) |
 | `cpu_pct` | `f32` | Global CPU % |
+| `mem_pct` | `f32` | Memory usage % |
+| `disk_pct` | `f32` | Root disk usage % |
+| `temp_max` | `f32` | Maximum temperature (°C) |
 | `rx_rate` | `u64` | Bytes/s received |
 | `tx_rate` | `u64` | Bytes/s transmitted |
 | `popup` | `Option<Id>` | Active popup window ID |

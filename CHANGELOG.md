@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Compute memory, disk, and temperature metrics in `update(Tick)` instead of `view()` for better separation of concerns. `view()` and popup now read from stored fields.
+
 ## [0.1.0] — 2026-12-08
 
 ### Added

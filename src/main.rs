@@ -17,6 +17,9 @@ struct App {
     comps: Components,
     last: Instant,
     cpu_pct: f32,
+    mem_pct: f32,
+    disk_pct: f32,
+    temp_max: f32,
     rx_rate: u64,
     tx_rate: u64,
     popup: Option<Id>,
@@ -139,6 +142,9 @@ impl cosmic::Application for App {
             comps: Components::new_with_refreshed_list(),
             last: Instant::now(),
             cpu_pct: 0.0,
+            mem_pct: 0.0,
+            disk_pct: 0.0,
+            temp_max: 0.0,
             rx_rate: 0,
             tx_rate: 0,
             popup: None,
@@ -163,6 +169,37 @@ impl cosmic::Application for App {
                 self.last = Instant::now();
 
                 self.cpu_pct = self.sys.global_cpu_usage();
+
+                // Compute memory percentage
+                self.mem_pct = (self.sys.used_memory() as f64
+                    / self.sys.total_memory().max(1) as f64
+                    * 100.0) as f32;
+
+                // Compute root disk percentage
+                self.disk_pct = {
+                    let mut pct = 0.0;
+                    for disk in self.disks.list() {
+                        if disk.mount_point().to_string_lossy() == "/" {
+                            pct = (used(disk) as f64 / disk.total_space().max(1) as f64 * 100.0)
+                                as f32;
+                            break;
+                        }
+                    }
+                    if pct == 0.0 && !self.disks.list().is_empty() {
+                        let first = &self.disks.list()[0];
+                        pct =
+                            (used(first) as f64 / first.total_space().max(1) as f64 * 100.0) as f32;
+                    }
+                    pct
+                };
+
+                // Compute max temperature
+                self.temp_max = self
+                    .comps
+                    .iter()
+                    .filter_map(|c| c.temperature())
+                    .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+                    .unwrap_or(0.0);
 
                 let (rx, tx) = self
                     .nets
@@ -197,42 +234,14 @@ impl cosmic::Application for App {
         let cpu_pct_val = format!("{:.0}%", self.cpu_pct);
         let cpu_level = level(self.cpu_pct, PCT_WARN, PCT_DANGER);
 
-        let mem_pct =
-            (self.sys.used_memory() as f64 / self.sys.total_memory().max(1) as f64 * 100.0) as f32;
-        let mem_pct_val = format!("{:.0}%", mem_pct);
-        let mem_level = level(mem_pct, PCT_WARN, PCT_DANGER);
+        let mem_pct_val = format!("{:.0}%", self.mem_pct);
+        let mem_level = level(self.mem_pct, PCT_WARN, PCT_DANGER);
 
-        let (disk_pct_val, disk_level) = {
-            let mut disk_pct = 0.0;
-            for disk in self.disks.list() {
-                if disk.mount_point().to_string_lossy() == "/" {
-                    disk_pct =
-                        (used(disk) as f64 / disk.total_space().max(1) as f64 * 100.0) as f32;
-                    break;
-                }
-            }
-            if disk_pct == 0.0 && !self.disks.list().is_empty() {
-                let first = &self.disks.list()[0];
-                disk_pct = (used(first) as f64 / first.total_space().max(1) as f64 * 100.0) as f32;
-            }
-            (
-                format!("{:.0}%", disk_pct),
-                level(disk_pct, PCT_WARN, PCT_DANGER),
-            )
-        };
+        let disk_pct_val = format!("{:.0}%", self.disk_pct);
+        let disk_level = level(self.disk_pct, PCT_WARN, PCT_DANGER);
 
-        let (temp_val, temp_level) = {
-            let max_temp = self
-                .comps
-                .iter()
-                .filter_map(|c| c.temperature())
-                .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
-                .unwrap_or(0.0);
-            (
-                format!("{:.0}°C", max_temp),
-                level(max_temp, TEMP_WARN, TEMP_DANGER),
-            )
-        };
+        let temp_val = format!("{:.0}°C", self.temp_max);
+        let temp_level = level(self.temp_max, TEMP_WARN, TEMP_DANGER);
 
         // Panel: grouped rows with 4px spacing within, 12px between pairs
         let cpu_row = widget::row![
@@ -393,9 +402,7 @@ impl cosmic::Application for App {
                             // Memory section
                             let mem_total = state.sys.total_memory();
                             let mem_used = state.sys.used_memory();
-                            let mem_pct =
-                                (mem_used as f64 / mem_total.max(1) as f64 * 100.0) as f32;
-                            let mem_level = level(mem_pct, PCT_WARN, PCT_DANGER);
+                            let mem_level = level(state.mem_pct, PCT_WARN, PCT_DANGER);
 
                             let mem_header = widget::row![
                                 widget::icon(mem_icon()).size(16),
@@ -404,13 +411,13 @@ impl cosmic::Application for App {
                                 state
                                     .core
                                     .applet
-                                    .text(format!("{:.0}%", mem_pct))
+                                    .text(format!("{:.0}%", state.mem_pct))
                                     .class(tint(mem_level)),
                             ]
                             .spacing(8)
                             .align_y(alignment::Vertical::Center);
 
-                            let mem_bar = bar(mem_pct, mem_level);
+                            let mem_bar = bar(state.mem_pct, mem_level);
                             let mem_caption = widget::text::caption(format!(
                                 "{} / {}",
                                 fmt_gb(mem_used),
