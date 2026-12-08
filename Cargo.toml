@@ -1,5 +1,5 @@
 [package]
-name = "cosmic-monitor"
+name = "cosmic-ext-applet-monitor"
 version = "0.1.0"
 edition = "2024"
 description = "COSMIC panel applet showing CPU, memory, disk, temperature, and network usage"
@@ -18,3 +18,11 @@ zbus = { version = "6", default-features = false, features = ["tokio"] }
 git = "https://github.com/pop-os/libcosmic.git"
 default-features = false
 features = ["applet", "tokio", "wayland"]
+
+[package.metadata.deb]
+maintainer = "Mhd. Ramadhan Arvin"
+section = "utils"
+assets = [
+    ["target/release/cosmic-ext-applet-monitor", "usr/bin/", "755"],
+    ["res/dev.zanemy.CosmicMonitor.desktop", "usr/share/applications/", "644"],
+]

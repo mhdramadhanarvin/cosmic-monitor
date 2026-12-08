@@ -1,4 +1,4 @@
-# Contributing to cosmic-monitor
+# Contributing to cosmic-ext-applet-monitor
 
 Thank you for your interest in contributing! This document describes the development workflow, code standards, and how to submit changes.
 
@@ -23,11 +23,20 @@ sudo apt install -y libxkbcommon-dev pkg-config libwayland-dev libinput-dev libu
 
 ### Build & Test Loop
 
+Using `just`:
+```sh
+just check                 # run checks (fmt, clippy, test)
+just build-release         # build optimized binary
+sudo just install          # install
+killall cosmic-panel       # reload panel
+```
+
+Or manual:
 ```sh
 cargo test                 # run unit tests
 cargo build --release      # build optimized binary
 # Then reinstall and reload:
-# sudo install -Dm755 target/release/cosmic-monitor /usr/local/bin/cosmic-monitor
+# sudo install -Dm755 target/release/cosmic-ext-applet-monitor /usr/local/bin/cosmic-ext-applet-monitor
 # killall cosmic-panel
 ```
 
@@ -38,6 +47,7 @@ cargo build --release      # build optimized binary
 All contributions must pass:
 
 ```sh
+just check               # or manually:
 cargo fmt --check        # formatting (or `cargo fmt` to auto-fix)
 cargo clippy --all-targets -- -D warnings
 cargo test
@@ -99,7 +109,12 @@ Include:
 - Steps to reproduce
 - Expected vs. actual behavior
 - System info: COSMIC version, Pop!_OS version, Rust version
-- Debug output: `RUST_LOG=debug cosmic-monitor` (run outside panel)
+- Debug output: `RUST_LOG=debug cosmic-ext-applet-monitor` (run outside panel)
+
+## Packaging
+
+- **Debian**: `cargo-deb` (run via release workflow; for local testing: `cargo deb --no-build` after `cargo build --release --locked`)
+- **AUR**: `packaging/aur/PKGBUILD` (untested; maintainers update sha256sums)
 
 ## Questions?
 

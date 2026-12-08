@@ -1,4 +1,4 @@
-# cosmic-monitor
+# cosmic-ext-applet-monitor
 
 COSMIC panel applet (Rust, libcosmic + sysinfo) showing real-time CPU %, Memory %, Disk %, Temperature, and Network rates in the panel with clickable detail popup. Single file: `src/main.rs`. See `README.md` for details.
 
@@ -9,13 +9,10 @@ Execute every user task or request with the fast small model: delegate the actua
 ## Commands
 
 ```sh
-cargo test
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo build --release
-sudo install -Dm755 target/release/cosmic-monitor /usr/local/bin/cosmic-monitor
-sudo install -Dm644 res/dev.zanemy.CosmicMonitor.desktop /usr/local/share/applications/dev.zanemy.CosmicMonitor.desktop
-killall cosmic-panel   # reload applet after reinstall
+just check            # fmt --check, clippy -D warnings, test
+just build-release
+sudo just install     # binary + desktop file into /usr/local
+killall cosmic-panel  # reload applet after reinstall
 ```
 
 `sudo` and `killall cosmic-panel` are run by the user, not Claude.

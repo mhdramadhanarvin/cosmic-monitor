@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest a feature for cosmic-monitor
+about: Suggest a feature for cosmic-ext-applet-monitor
 ---
 
 ## Description
