@@ -1,11 +1,11 @@
 [Desktop Entry]
 Name=Resource Monitor
-Comment=CPU, memory and network usage in the panel
+Comment=CPU, memory, disk, temperature, and network usage in the panel
 Type=Application
 Exec=cosmic-monitor
 Terminal=false
 Categories=COSMIC;
-Keywords=COSMIC;Applet;CPU;Memory;Network;Monitor;
+Keywords=COSMIC;Applet;CPU;Memory;Disk;Temperature;Network;Monitor;
 Icon=utilities-system-monitor-symbolic
 NoDisplay=true
 X-CosmicApplet=true

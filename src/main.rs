@@ -1,22 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
 use std::time::{Duration, Instant};
 
-use cosmic::iced::widget::text::Wrapping;
-use cosmic::iced::{Subscription, time};
+use cosmic::iced::window::Id;
+use cosmic::iced::{Rectangle, Subscription, time};
 use cosmic::prelude::*;
-use sysinfo::{Networks, System};
+use cosmic::surface::action::{app_popup, destroy_popup};
+use cosmic::widget;
+use sysinfo::{Components, Disks, Networks, System};
 
 struct App {
     core: cosmic::Core,
     sys: System,
     nets: Networks,
+    disks: Disks,
+    comps: Components,
     last: Instant,
-    label: String,
+    cpu_pct: f32,
+    rx_rate: u64,
+    tx_rate: u64,
+    popup: Option<Id>,
 }
 
 #[derive(Debug, Clone)]
 enum Message {
     Tick,
-    Noop,
+    PopupClosed(Id),
+    Surface(cosmic::surface::Action<Message>),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Level {
+    Ok,
+    Warn,
+    Danger,
+}
+
+const PCT_WARN: f32 = 70.0;
+const PCT_DANGER: f32 = 90.0;
+const TEMP_WARN: f32 = 70.0;
+const TEMP_DANGER: f32 = 85.0;
+
+fn level(v: f32, warn: f32, danger: f32) -> Level {
+    if v >= danger {
+        Level::Danger
+    } else if v >= warn {
+        Level::Warn
+    } else {
+        Level::Ok
+    }
+}
+
+fn fmt_gb(bytes: u64) -> String {
+    format!("{:.1} GB", bytes as f64 / 1e9)
+}
+
+fn warn_style(t: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
+    let warning = t.cosmic().warning_color();
+    cosmic::iced::widget::text::Style {
+        color: Some(warning.into()),
+        selected_fill: Default::default(),
+        selected_text_color: None,
+    }
+}
+
+fn danger_style(t: &cosmic::Theme) -> cosmic::iced::widget::text::Style {
+    let destructive = t.cosmic().destructive_color();
+    cosmic::iced::widget::text::Style {
+        color: Some(destructive.into()),
+        selected_fill: Default::default(),
+        selected_text_color: None,
+    }
+}
+
+fn tint(l: Level) -> cosmic::theme::Text {
+    match l {
+        Level::Ok => cosmic::theme::Text::Default,
+        Level::Warn => cosmic::theme::Text::Custom(warn_style),
+        Level::Danger => cosmic::theme::Text::Custom(danger_style),
+    }
+}
+
+fn used(d: &sysinfo::Disk) -> u64 {
+    d.total_space().saturating_sub(d.available_space())
+}
+
+fn cpu_icon() -> cosmic::widget::icon::Handle {
+    cosmic::widget::icon::from_svg_bytes(include_bytes!("../res/cpu-symbolic.svg").as_slice())
+        .symbolic(true)
+}
+
+fn mem_icon() -> cosmic::widget::icon::Handle {
+    cosmic::widget::icon::from_svg_bytes(include_bytes!("../res/memory-symbolic.svg").as_slice())
+        .symbolic(true)
+}
+
+fn bar<'a>(pct: f32, l: Level) -> Element<'a, Message> {
+    use cosmic::iced::widget::progress_bar::Catalog;
+    use cosmic::theme::ProgressBar;
+    let class = match l {
+        Level::Ok => ProgressBar::Primary,
+        Level::Danger => ProgressBar::Danger,
+        // Primary track/border, warning-colored fill
+        Level::Warn => ProgressBar::custom(|t: &cosmic::Theme| {
+            let mut s = t.style(&ProgressBar::Primary);
+            s.bar = cosmic::iced::Color::from(t.cosmic().warning_color()).into();
+            s
+        }),
+    };
+    cosmic::iced::widget::progress_bar(0.0..=100.0, pct.clamp(0.0, 100.0))
+        .class(class)
+        .into()
 }
 
 impl cosmic::Application for App {
@@ -36,12 +130,18 @@ impl cosmic::Application for App {
     fn init(core: cosmic::Core, _: ()) -> (Self, Task<cosmic::Action<Message>>) {
         let mut sys = System::new();
         sys.refresh_cpu_usage();
+        sys.refresh_memory();
         let app = App {
             core,
             sys,
             nets: Networks::new_with_refreshed_list(),
+            disks: Disks::new_with_refreshed_list(),
+            comps: Components::new_with_refreshed_list(),
             last: Instant::now(),
-            label: "CPU --% Mem --%".into(),
+            cpu_pct: 0.0,
+            rx_rate: 0,
+            tx_rate: 0,
+            popup: None,
         };
         (app, Task::none())
     }
@@ -51,38 +151,404 @@ impl cosmic::Application for App {
     }
 
     fn update(&mut self, message: Message) -> Task<cosmic::Action<Message>> {
-        if let Message::Tick = message {
-            self.sys.refresh_cpu_usage();
-            self.sys.refresh_memory();
-            // true = drop interfaces that disappeared (VPN down, USB tether unplugged)
-            self.nets.refresh(true);
-            let secs = self.last.elapsed().as_secs_f64().max(0.001);
-            self.last = Instant::now();
+        match message {
+            Message::Tick => {
+                self.sys.refresh_cpu_usage();
+                self.sys.refresh_memory();
+                self.disks.refresh(true);
+                self.comps.refresh(true);
+                self.nets.refresh(true);
 
-            let (rx, tx) = self
-                .nets
-                .iter()
-                .filter(|(name, _)| name.as_str() != "lo")
-                .fold((0, 0), |(r, t), (_, n)| (r + n.received(), t + n.transmitted()));
-            let mem = self.sys.used_memory() as f64 / self.sys.total_memory().max(1) as f64;
+                let secs = self.last.elapsed().as_secs_f64().max(0.001);
+                self.last = Instant::now();
 
-            self.label = format!(
-                "CPU {:.0}%  Mem {:.0}%  ↓{} ↑{}",
-                self.sys.global_cpu_usage(),
-                mem * 100.0,
-                fmt_rate((rx as f64 / secs) as u64),
-                fmt_rate((tx as f64 / secs) as u64),
-            );
+                self.cpu_pct = self.sys.global_cpu_usage();
+
+                let (rx, tx) = self
+                    .nets
+                    .iter()
+                    .filter(|(name, _)| name.as_str() != "lo")
+                    .fold((0, 0), |(r, t), (_, n)| {
+                        (r + n.received(), t + n.transmitted())
+                    });
+                self.rx_rate = (rx as f64 / secs) as u64;
+                self.tx_rate = (tx as f64 / secs) as u64;
+            }
+            Message::PopupClosed(id) => {
+                if self.popup.as_ref() == Some(&id) {
+                    self.popup = None;
+                }
+            }
+            Message::Surface(a) => {
+                return cosmic::task::message(cosmic::Action::Surface(a));
+            }
         }
         Task::none()
     }
 
+    fn on_close_requested(&self, id: Id) -> Option<Message> {
+        Some(Message::PopupClosed(id))
+    }
+
     fn view(&self) -> Element<'_, Message> {
         let applet = &self.core.applet;
-        // autosize lets the panel grow the applet window to the label width;
-        // without it the label wraps word-per-line inside an icon-sized square.
-        let label = applet.text(&self.label).wrapping(Wrapping::None);
-        applet.autosize_window(applet.text_button(label, Message::Noop)).into()
+
+        // Panel metrics
+        let cpu_pct_val = format!("{:.0}%", self.cpu_pct);
+        let cpu_level = level(self.cpu_pct, PCT_WARN, PCT_DANGER);
+
+        let mem_pct =
+            (self.sys.used_memory() as f64 / self.sys.total_memory().max(1) as f64 * 100.0) as f32;
+        let mem_pct_val = format!("{:.0}%", mem_pct);
+        let mem_level = level(mem_pct, PCT_WARN, PCT_DANGER);
+
+        let (disk_pct_val, disk_level) = {
+            let mut disk_pct = 0.0;
+            for disk in self.disks.list() {
+                if disk.mount_point().to_string_lossy() == "/" {
+                    disk_pct =
+                        (used(disk) as f64 / disk.total_space().max(1) as f64 * 100.0) as f32;
+                    break;
+                }
+            }
+            if disk_pct == 0.0 && !self.disks.list().is_empty() {
+                let first = &self.disks.list()[0];
+                disk_pct = (used(first) as f64 / first.total_space().max(1) as f64 * 100.0) as f32;
+            }
+            (
+                format!("{:.0}%", disk_pct),
+                level(disk_pct, PCT_WARN, PCT_DANGER),
+            )
+        };
+
+        let (temp_val, temp_level) = {
+            let max_temp = self
+                .comps
+                .iter()
+                .filter_map(|c| c.temperature())
+                .max_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
+                .unwrap_or(0.0);
+            (
+                format!("{:.0}°C", max_temp),
+                level(max_temp, TEMP_WARN, TEMP_DANGER),
+            )
+        };
+
+        // Panel: grouped rows with 4px spacing within, 12px between pairs
+        let cpu_row = widget::row![
+            widget::icon(cpu_icon()).size(16),
+            applet
+                .text(cpu_pct_val)
+                .class(tint(cpu_level))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
+        ]
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center);
+
+        let mem_row = widget::row![
+            widget::icon(mem_icon()).size(16),
+            applet
+                .text(mem_pct_val)
+                .class(tint(mem_level))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
+        ]
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center);
+
+        let disk_icon = widget::icon::from_name("drive-harddisk-symbolic").symbolic(true);
+        let disk_row = widget::row![
+            widget::icon(disk_icon.into()).size(16),
+            applet
+                .text(disk_pct_val)
+                .class(tint(disk_level))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
+        ]
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center);
+
+        let temp_icon = widget::icon::from_name("temperature-symbolic").symbolic(true);
+        let temp_row = widget::row![
+            widget::icon(temp_icon.into()).size(16),
+            applet
+                .text(temp_val)
+                .class(tint(temp_level))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
+        ]
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center);
+
+        let rx_icon = widget::icon::from_name("network-receive-symbolic").symbolic(true);
+        let rx_row = widget::row![
+            widget::icon(rx_icon.into()).size(16),
+            applet
+                .text(fmt_rate(self.rx_rate))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
+        ]
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center);
+
+        let tx_icon = widget::icon::from_name("network-transmit-symbolic").symbolic(true);
+        let tx_row = widget::row![
+            widget::icon(tx_icon.into()).size(16),
+            applet
+                .text(fmt_rate(self.tx_rate))
+                .wrapping(cosmic::iced::widget::text::Wrapping::None),
+        ]
+        .spacing(4)
+        .align_y(cosmic::iced::Alignment::Center);
+
+        let row_content = widget::row![cpu_row, mem_row, disk_row, temp_row, rx_row, tx_row,]
+            .spacing(12)
+            .align_y(cosmic::iced::Alignment::Center);
+
+        let have_popup = self.popup;
+        let padding = applet.suggested_padding(true).0;
+        let btn = widget::button::custom(row_content)
+            .class(cosmic::theme::Button::AppletIcon)
+            .padding([0, padding])
+            .on_press_with_rectangle(move |offset, bounds| {
+                if let Some(id) = have_popup {
+                    Message::Surface(destroy_popup(id))
+                } else {
+                    Message::Surface(app_popup::<App>(
+                        |_| Default::default(),
+                        move |state: &mut App| {
+                            let new_id = Id::unique();
+                            state.popup = Some(new_id);
+                            let mut popup_settings = state.core.applet.get_popup_settings(
+                                state.core.main_window_id().unwrap(),
+                                new_id,
+                                None,
+                                None,
+                                None,
+                            );
+
+                            popup_settings.positioner.anchor_rect = Rectangle {
+                                x: (bounds.x - offset.x) as i32,
+                                y: (bounds.y - offset.y) as i32,
+                                width: bounds.width as i32,
+                                height: bounds.height as i32,
+                            };
+
+                            popup_settings
+                        },
+                        Some(Box::new(move |state: &App| {
+                            use cosmic::iced::{Length, alignment};
+
+                            let cpu_cores = state
+                                .sys
+                                .cpus()
+                                .iter()
+                                .map(|c| c.cpu_usage())
+                                .collect::<Vec<_>>();
+                            let high_core_count =
+                                cpu_cores.iter().filter(|&&pct| pct >= 80.0).count();
+                            let cpu_pct = state.cpu_pct;
+                            let cpu_level = level(cpu_pct, PCT_WARN, PCT_DANGER);
+
+                            // CPU section
+                            let cpu_header = widget::row![
+                                widget::icon(cpu_icon()).size(16),
+                                widget::text::heading("CPU"),
+                                widget::space().width(Length::Fill),
+                                state
+                                    .core
+                                    .applet
+                                    .text(format!("{:.0}%", cpu_pct))
+                                    .class(tint(cpu_level)),
+                            ]
+                            .spacing(8)
+                            .align_y(alignment::Vertical::Center);
+
+                            let cpu_bar = bar(cpu_pct, cpu_level);
+                            let cpu_caption = widget::text::caption(format!(
+                                "{} of {} cores ≥ 80%",
+                                high_core_count,
+                                cpu_cores.len()
+                            ));
+
+                            // Per-core grid: 4 cores per row
+                            let mut cpu_grid_rows: Vec<Element<'_, Message>> = Vec::new();
+                            for chunk in cpu_cores.chunks(4) {
+                                let mut row_items: Vec<Element<'_, Message>> = Vec::new();
+                                for (i, &pct) in chunk.iter().enumerate() {
+                                    let core_idx = (cpu_grid_rows.len() * 4) + i;
+                                    let core_level = level(pct, PCT_WARN, PCT_DANGER);
+                                    row_items.push(
+                                        widget::text::caption(format!("c{} {:.0}%", core_idx, pct))
+                                            .class(tint(core_level))
+                                            .width(Length::Fixed(72.0))
+                                            .into(),
+                                    );
+                                }
+                                cpu_grid_rows.push(widget::row(row_items).spacing(4).into());
+                            }
+
+                            let mut cpu_col =
+                                widget::column![cpu_header, cpu_bar, cpu_caption].spacing(4);
+                            for row in cpu_grid_rows {
+                                cpu_col = cpu_col.push(row);
+                            }
+
+                            // Memory section
+                            let mem_total = state.sys.total_memory();
+                            let mem_used = state.sys.used_memory();
+                            let mem_pct =
+                                (mem_used as f64 / mem_total.max(1) as f64 * 100.0) as f32;
+                            let mem_level = level(mem_pct, PCT_WARN, PCT_DANGER);
+
+                            let mem_header = widget::row![
+                                widget::icon(mem_icon()).size(16),
+                                widget::text::heading("Memory"),
+                                widget::space().width(Length::Fill),
+                                state
+                                    .core
+                                    .applet
+                                    .text(format!("{:.0}%", mem_pct))
+                                    .class(tint(mem_level)),
+                            ]
+                            .spacing(8)
+                            .align_y(alignment::Vertical::Center);
+
+                            let mem_bar = bar(mem_pct, mem_level);
+                            let mem_caption = widget::text::caption(format!(
+                                "{} / {}",
+                                fmt_gb(mem_used),
+                                fmt_gb(mem_total)
+                            ));
+
+                            let mem_col =
+                                widget::column![mem_header, mem_bar, mem_caption].spacing(4);
+
+                            // Disk section
+                            let mut disk_items: Vec<Element<'_, Message>> = Vec::new();
+                            for disk in state.disks.list() {
+                                if !disk.is_removable() && disk.total_space() > 0 {
+                                    let disk_used = used(disk);
+                                    let disk_pct = (disk_used as f64 / disk.total_space() as f64
+                                        * 100.0)
+                                        as f32;
+                                    let disk_level = level(disk_pct, PCT_WARN, PCT_DANGER);
+                                    let mount = disk.mount_point().to_string_lossy().to_string();
+
+                                    let disk_header = widget::row![
+                                        widget::text::caption(mount).width(Length::Fixed(100.0)),
+                                        widget::space().width(Length::Fill),
+                                        state
+                                            .core
+                                            .applet
+                                            .text(format!(
+                                                "{} / {} · {:.0}%",
+                                                fmt_gb(disk_used),
+                                                fmt_gb(disk.total_space()),
+                                                disk_pct
+                                            ))
+                                            .class(tint(disk_level))
+                                    ]
+                                    .spacing(4);
+
+                                    disk_items.push(
+                                        widget::column![disk_header, bar(disk_pct, disk_level),]
+                                            .spacing(4)
+                                            .into(),
+                                    );
+                                }
+                            }
+
+                            let disk_col = if !disk_items.is_empty() {
+                                let mut col =
+                                    widget::column![widget::text::heading("Disk")].spacing(4);
+                                for item in disk_items {
+                                    col = col.push(item);
+                                }
+                                Some(col)
+                            } else {
+                                None
+                            };
+
+                            // Temperature section
+                            let mut temp_items = Vec::new();
+                            for comp in state.comps.iter() {
+                                if let Some(t) = comp.temperature() {
+                                    let temp_level = level(t, TEMP_WARN, TEMP_DANGER);
+                                    temp_items.push((comp.label().to_string(), t, temp_level));
+                                }
+                            }
+
+                            let temp_col = if !temp_items.is_empty() {
+                                let mut col = widget::column![widget::text::heading("Temperature")]
+                                    .spacing(4);
+                                for (label, t, temp_level) in temp_items {
+                                    let row = widget::row![
+                                        widget::text::caption(label).width(Length::Fixed(100.0)),
+                                        widget::space().width(Length::Fill),
+                                        state
+                                            .core
+                                            .applet
+                                            .text(format!("{:.0}°C", t))
+                                            .class(tint(temp_level))
+                                    ]
+                                    .spacing(4);
+                                    col = col.push(row);
+                                }
+                                Some(col)
+                            } else {
+                                None
+                            };
+
+                            // Network section
+                            let net_col = widget::row![
+                                widget::icon(
+                                    widget::icon::from_name("network-receive-symbolic")
+                                        .symbolic(true)
+                                        .into()
+                                )
+                                .size(16),
+                                widget::text::body(fmt_rate(state.rx_rate)),
+                                widget::icon(
+                                    widget::icon::from_name("network-transmit-symbolic")
+                                        .symbolic(true)
+                                        .into()
+                                )
+                                .size(16),
+                                widget::text::body(fmt_rate(state.tx_rate)),
+                            ]
+                            .spacing(8)
+                            .align_y(alignment::Vertical::Center);
+
+                            // Assemble popup
+                            let mut popup_col =
+                                widget::column![cpu_col, mem_col].spacing(12).padding(16);
+
+                            if let Some(d_col) = disk_col {
+                                popup_col = popup_col.push(widget::divider::horizontal::light());
+                                popup_col = popup_col.push(d_col);
+                            }
+
+                            if let Some(t_col) = temp_col {
+                                popup_col = popup_col.push(widget::divider::horizontal::light());
+                                popup_col = popup_col.push(t_col);
+                            }
+
+                            popup_col = popup_col.push(widget::divider::horizontal::light());
+                            popup_col = popup_col.push(net_col);
+
+                            Element::from(state.core.applet.popup_container(popup_col))
+                                .map(cosmic::Action::App)
+                        })),
+                    ))
+                }
+            });
+
+        applet.autosize_window(btn).into()
+    }
+
+    fn view_window(&self, _id: Id) -> Element<'_, Message> {
+        "".into()
+    }
+
+    fn style(&self) -> Option<cosmic::iced::theme::Style> {
+        Some(cosmic::applet::style())
     }
 }
 
@@ -109,4 +575,24 @@ fn fmt_rate_units() {
     assert_eq!(fmt_rate(1_500), "12Kbps");
     assert_eq!(fmt_rate(15_000_000), "120Mbps");
     assert_eq!(fmt_rate(250_000_000), "2.0Gbps");
+}
+
+#[cfg(test)]
+#[test]
+fn level_boundaries() {
+    assert_eq!(level(69.9, 70.0, 90.0), Level::Ok);
+    assert_eq!(level(70.0, 70.0, 90.0), Level::Warn);
+    assert_eq!(level(89.9, 70.0, 90.0), Level::Warn);
+    assert_eq!(level(90.0, 70.0, 90.0), Level::Danger);
+    assert_eq!(level(69.9, 70.0, 85.0), Level::Ok);
+    assert_eq!(level(70.0, 70.0, 85.0), Level::Warn);
+    assert_eq!(level(85.0, 70.0, 85.0), Level::Danger);
+}
+
+#[cfg(test)]
+#[test]
+fn fmt_gb_test() {
+    assert_eq!(fmt_gb(4_200_000_000), "4.2 GB");
+    assert_eq!(fmt_gb(1_000_000_000), "1.0 GB");
+    assert_eq!(fmt_gb(16_000_000_000), "16.0 GB");
 }

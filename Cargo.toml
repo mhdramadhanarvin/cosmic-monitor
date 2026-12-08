@@ -2,9 +2,15 @@
 name = "cosmic-monitor"
 version = "0.1.0"
 edition = "2024"
+description = "COSMIC panel applet showing CPU, memory, disk, temperature, and network usage"
+license = "GPL-3.0-only"
+repository = "https://github.com/mhdramadhanarvin/cosmic-monitor"
+readme = "README.md"
+keywords = ["cosmic", "applet", "system-monitor", "panel", "pop-os"]
+categories = ["gui"]
 
 [dependencies]
-sysinfo = { version = "0.38", default-features = false, features = ["system", "network"] }
+sysinfo = { version = "0.38", default-features = false, features = ["system", "network", "disk", "component"] }
 
 [dependencies.libcosmic]
 git = "https://github.com/pop-os/libcosmic.git"
