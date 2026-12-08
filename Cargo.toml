@@ -1,0 +1,12 @@
+[package]
+name = "cosmic-monitor"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+sysinfo = { version = "0.38", default-features = false, features = ["system", "network"] }
+
+[dependencies.libcosmic]
+git = "https://github.com/pop-os/libcosmic.git"
+default-features = false
+features = ["applet", "tokio", "wayland"]

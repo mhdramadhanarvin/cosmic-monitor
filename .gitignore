@@ -1,0 +1,11 @@
+/target
+
+# local tool state
+.claude/settings.local.json
+.tokensave/
+
+# editor / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
