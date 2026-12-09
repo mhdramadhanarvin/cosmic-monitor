@@ -7,14 +7,14 @@
 | Metric | Warn | Danger | Unit | Notes |
 |--------|------|--------|------|-------|
 | CPU | 70% | 90% | % | Global usage across all cores |
-| Per-Core CPU | 70% | 90% | % | Individual core usage shown in popup grid |
+| Per-Core CPU | 70% | 90% | % | Individual core usage shown in popup grid; only cores at or above warn threshold are displayed |
 | Memory | 70% | 90% | % | Used / Total |
 | Swap | — | — | GB | Shown in popup if available |
 | Load Average | — | — | — | 1-min, 5-min, 15-min shown in popup CPU section |
 | Disk (/) | 70% | 90% | % | Root partition; real filesystems (virtual/system mounts hidden), deduplicated by device shown in popup |
 | Disk I/O | — | — | B/s | Read/Write rates shown in popup Disk section header |
-| Processes (top 5) | — | — | % CPU, GB RAM | Sorted by CPU usage (highest first); shown in popup Processes section |
-| Temperature | 70°C | 85°C | °C | Maximum across all sensors; individual sensors in popup |
+| Processes (top 3) | — | — | % CPU, GB RAM | Sorted by CPU usage (highest first); shown in popup Processes section |
+| Temperature | 70°C | 85°C | °C | Maximum across all sensors; popup shows up to 4 devices (CPU, GPU, NVMe, Wi-Fi, Battery, etc.) grouped by type, displaying max per group |
 | Uptime | — | — | — | Shown in popup footer as "Up 3d 4h" or similar |
 | Network (Rx) | — | — | Mbps | Bits/s, 1000-based, excludes loopback |
 | Network (Tx) | — | — | Mbps | Bits/s, 1000-based, excludes loopback |

@@ -200,6 +200,22 @@ fn fmt_uptime(s: u64) -> String {
     }
 }
 
+/// Friendly device name from a sysinfo sensor label ("coretemp Core 0" -> "CPU").
+/// ponytail: device map is hand-written, unknown devices show raw hwmon name; add entries when users report them.
+fn sensor_group(label: &str) -> String {
+    let dev = label.split_whitespace().next().unwrap_or("");
+    match dev {
+        "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" => "CPU",
+        "amdgpu" | "nouveau" | "radeon" => "GPU",
+        "nvme" => "NVMe",
+        "acpitz" => "Board",
+        d if d.starts_with("iwlwifi") => "Wi-Fi",
+        d if d.starts_with("BAT") => "Battery",
+        d => d,
+    }
+    .to_string()
+}
+
 fn cpu_icon() -> cosmic::widget::icon::Handle {
     cosmic::widget::icon::from_svg_bytes(include_bytes!("../res/cpu-symbolic.svg").as_slice())
         .symbolic(true)
@@ -618,14 +634,16 @@ impl cosmic::Application for App {
                                         )
                                     };
                                 let cmd_cfg = cfg.clone();
-                                let col = widget::column![
-                                    widget::row![
-                                        widget::text::heading("Settings"),
-                                        widget::space().width(Length::Fill),
-                                        widget::button::text("Done")
-                                            .on_press(Message::ToggleSettings),
-                                    ]
-                                    .align_y(alignment::Vertical::Center),
+                                // Header row (always visible)
+                                let header = widget::row![
+                                    widget::text::heading("Settings"),
+                                    widget::space().width(Length::Fill),
+                                    widget::button::text("Done").on_press(Message::ToggleSettings),
+                                ]
+                                .align_y(alignment::Vertical::Center);
+
+                                // Scrollable settings body
+                                let settings_body = widget::column![
                                     widget::text::caption("Panel"),
                                     tog("Show CPU", cfg.show_cpu, |c, v| c.show_cpu = v),
                                     tog("Show memory", cfg.show_mem, |c, v| c.show_mem = v),
@@ -665,8 +683,15 @@ impl cosmic::Application for App {
                                             Message::SetConfig(c)
                                         }),
                                 ]
-                                .spacing(8)
-                                .padding(16);
+                                .spacing(8);
+
+                                let col = widget::column![
+                                    header.padding([0, 16, 0, 16]),
+                                    widget::container(widget::scrollable(settings_body))
+                                        .max_height(480.0)
+                                        .padding([0, 12, 0, 0]),
+                                ]
+                                .spacing(0);
                                 return Element::from(state.core.applet.popup_container(col))
                                     .map(cosmic::Action::App);
                             }
@@ -677,8 +702,14 @@ impl cosmic::Application for App {
                                 .iter()
                                 .map(|c| c.cpu_usage())
                                 .collect::<Vec<_>>();
-                            let high_core_count =
-                                cpu_cores.iter().filter(|&&pct| pct >= 80.0).count();
+                            let hot_cores: Vec<(usize, f32)> = cpu_cores
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, pct)| **pct >= state.config.pct_warn)
+                                .map(|(i, pct)| (i, *pct))
+                                .collect();
+                            let hot_count = hot_cores.len();
+                            let total_count = cpu_cores.len();
                             let cpu_pct = state.cpu_pct;
                             let cpu_level =
                                 level(cpu_pct, state.config.pct_warn, state.config.pct_danger);
@@ -699,9 +730,8 @@ impl cosmic::Application for App {
 
                             let cpu_bar = bar(cpu_pct, cpu_level);
                             let cpu_caption = widget::text::caption(format!(
-                                "{} of {} cores ≥ 80%",
-                                high_core_count,
-                                cpu_cores.len()
+                                "{} of {} cores ≥ {:.0}%",
+                                hot_count, total_count, state.config.pct_warn
                             ));
                             let la = System::load_average();
                             let load_caption = widget::text::caption(format!(
@@ -709,14 +739,13 @@ impl cosmic::Application for App {
                                 la.one, la.five, la.fifteen
                             ));
 
-                            // Per-core grid: 4 cores per row
+                            // Per-core grid: 4 cores per row, only hot cores
                             let mut cpu_grid_rows: Vec<Element<'_, Message>> = Vec::new();
-                            for chunk in cpu_cores.chunks(4) {
+                            for chunk in hot_cores.chunks(4) {
                                 let mut row_items: Vec<Element<'_, Message>> = Vec::new();
-                                for (i, &pct) in chunk.iter().enumerate() {
-                                    let core_idx = (cpu_grid_rows.len() * 4) + i;
+                                for (core_idx, pct) in chunk.iter() {
                                     let core_level =
-                                        level(pct, state.config.pct_warn, state.config.pct_danger);
+                                        level(*pct, state.config.pct_warn, state.config.pct_danger);
                                     row_items.push(
                                         widget::text::caption(format!("c{} {:.0}%", core_idx, pct))
                                             .class(tint(core_level))
@@ -843,7 +872,7 @@ impl cosmic::Application for App {
                             });
                             let ncores = state.sys.cpus().len().max(1) as f32;
                             let mut proc_items: Vec<Element<'_, Message>> = Vec::new();
-                            for proc in procs.iter().take(5) {
+                            for proc in procs.iter().take(3) {
                                 let cpu_pct = proc.cpu_usage() / ncores;
                                 let mem_bytes = proc.memory();
                                 let proc_row = widget::row![
@@ -871,13 +900,24 @@ impl cosmic::Application for App {
                                 None
                             };
 
-                            // Temperature section
-                            let mut temp_items = Vec::new();
+                            // Temperature section: one row per device, max temp per group, top 4
+                            use std::collections::HashMap;
+                            let mut temp_by_group: HashMap<String, f32> = HashMap::new();
                             for comp in state.comps.iter() {
                                 if let Some(t) = comp.temperature() {
-                                    temp_items.push((comp.label().to_string(), t));
+                                    let group = sensor_group(comp.label());
+                                    temp_by_group
+                                        .entry(group)
+                                        .and_modify(|max_t| *max_t = max_t.max(t))
+                                        .or_insert(t);
                                 }
                             }
+                            let mut temp_items: Vec<(String, f32)> =
+                                temp_by_group.into_iter().collect();
+                            temp_items.sort_by(|a, b| {
+                                b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
+                            });
+                            temp_items.truncate(4);
 
                             let temp_col = if !temp_items.is_empty() {
                                 let mut col = widget::column![widget::text::heading("Temperature")]
@@ -922,33 +962,31 @@ impl cosmic::Application for App {
                             .spacing(8)
                             .align_y(alignment::Vertical::Center);
 
-                            // Assemble popup
-                            let mut popup_col = widget::column![cpu_col].spacing(12).padding(16);
+                            // Build scrollable body with sections
+                            let mut body = widget::column![cpu_col].spacing(12);
 
-                            popup_col = popup_col.push(widget::divider::horizontal::light());
-                            popup_col = popup_col.push(mem_col);
+                            body = body.push(widget::divider::horizontal::light());
+                            body = body.push(mem_col);
 
                             if let Some(d_col) = disk_col {
-                                popup_col = popup_col.push(widget::divider::horizontal::light());
-                                popup_col = popup_col.push(d_col);
+                                body = body.push(widget::divider::horizontal::light());
+                                body = body.push(d_col);
                             }
 
                             if let Some(p_col) = proc_col {
-                                popup_col = popup_col.push(widget::divider::horizontal::light());
-                                popup_col = popup_col.push(p_col);
+                                body = body.push(widget::divider::horizontal::light());
+                                body = body.push(p_col);
                             }
 
                             if let Some(t_col) = temp_col {
-                                popup_col = popup_col.push(widget::divider::horizontal::light());
-                                popup_col = popup_col.push(t_col);
+                                body = body.push(widget::divider::horizontal::light());
+                                body = body.push(t_col);
                             }
 
-                            popup_col = popup_col.push(widget::divider::horizontal::light());
-                            popup_col = popup_col.push(net_col);
+                            body = body.push(widget::divider::horizontal::light());
+                            body = body.push(net_col);
 
-                            popup_col = popup_col.push(widget::divider::horizontal::light());
-
-                            // Footer row
+                            // Footer row (always visible)
                             let uptime_text = widget::text::caption(format!(
                                 "Up {}",
                                 fmt_uptime(System::uptime())
@@ -968,7 +1006,14 @@ impl cosmic::Application for App {
                             .spacing(8)
                             .align_y(alignment::Vertical::Center);
 
-                            popup_col = popup_col.push(footer);
+                            // Popup: scrollable body, pinned footer
+                            let popup_col = widget::column![
+                                widget::container(widget::scrollable(body)).max_height(480.0),
+                                widget::divider::horizontal::light(),
+                                footer,
+                            ]
+                            .spacing(12)
+                            .padding(16);
 
                             Element::from(state.core.applet.popup_container(popup_col))
                                 .map(cosmic::Action::App)
@@ -1200,4 +1245,19 @@ fn fmt_gb_test() {
     assert_eq!(fmt_gb(4_200_000_000), "4.2 GB");
     assert_eq!(fmt_gb(1_000_000_000), "1.0 GB");
     assert_eq!(fmt_gb(16_000_000_000), "16.0 GB");
+}
+
+#[cfg(test)]
+#[test]
+fn sensor_group_test() {
+    assert_eq!(sensor_group("coretemp Core 0"), "CPU");
+    assert_eq!(sensor_group("coretemp Package id 0"), "CPU");
+    assert_eq!(sensor_group("nvme Composite Samsung SSD"), "NVMe");
+    assert_eq!(sensor_group("iwlwifi_1 temp1"), "Wi-Fi");
+    assert_eq!(sensor_group("BAT1 temp1"), "Battery");
+    assert_eq!(
+        sensor_group("ucsi_source_psy_USBC000:001 temp1"),
+        "ucsi_source_psy_USBC000:001"
+    );
+    assert_eq!(sensor_group(""), "");
 }

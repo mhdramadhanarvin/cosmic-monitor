@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Disk listings filtered (real filesystems only, deduplicated by name, virtual/system mounts excluded).
 - Popup sections consistently separated by dividers.
 - Process list refreshed only when popup is visible.
+- Popup body scrolls (480px max height) while footer remains pinned and always visible.
+- CPU grid now shows only cores at or above warn threshold, keeping real core indices.
+- Temperature section groups sensors by device (CPU, GPU, NVMe, Wi-Fi, Battery, etc.), shows max per group, limited to 4 hottest devices.
+- Processes section now shows top 3 (was top 5) for compact popups.
+- Settings view: header row (Settings/Done button) pinned at top, settings scrollable below (480px max).
 
 ## [0.1.0] — 2026-12-08
 

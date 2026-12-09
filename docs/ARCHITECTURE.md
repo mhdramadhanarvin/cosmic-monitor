@@ -89,6 +89,7 @@ Color mapping (`tint` function):
 | `fmt_rate(bytes_per_s)` | `String` | Format bytes/s as bits/s: "X.X Gbps", "X Mbps", etc. (1000-based); tested in `fmt_rate_units` |
 | `fmt_bytes_rate(bytes_per_s)` | `String` | Format bytes/s as "X.X GB/s", "X.X MB/s", etc. (1000-based); tested in `fmt_bytes_rate_units` |
 | `fmt_uptime(seconds)` | `String` | Format uptime as "3d 4h", "4h 12m", or "12m"; tested in `fmt_uptime_test` |
+| `sensor_group(label)` | `String` | Friendly device name from sysinfo sensor label ("coretemp Core 0" → "CPU"); maps hwmon names to categories (CPU, GPU, NVMe, Wi-Fi, Battery, etc.); unknown devices return raw hwmon name. Tested in `sensor_group_test`. |
 | `is_real_fs(fs, mount)` | `bool` | Check if filesystem is real (not tmpfs, squashfs, etc.) and not mounted at /boot, /snap, /var/snap, /run |
 | `real_disks(disks)` | `Vec<&Disk>` | Filter disks to real filesystems, deduped by name |
 | `bar(pct, level)` | `Element` | Progress bar with level-based color |
@@ -130,9 +131,9 @@ Sections stacked vertically with dividers between (CPU, Memory, Disk, Temperatur
 ### CPU Section
 - Header: CPU icon + "CPU" text + fill space + percentage with level color
 - Bar: progress bar matching level
-- Caption: "N of M cores ≥ 80%"
+- Caption: "N of M cores ≥ X%" (X = configurable warn threshold; only cores at or above this threshold are shown)
 - Load average: "Load X.XX X.XX X.XX" (1-min, 5-min, 15-min)
-- Per-core grid: 4 cores per row, labeled "c0 25%", "c1 18%", etc., colored by level
+- Per-core grid: 4 cores per row, only showing cores ≥ warn threshold, labeled "c<idx> <pct>%", colored by level (preserves real core indices)
 
 ### Memory Section
 - Header: Mem icon + "Memory" + fill + percentage
@@ -147,18 +148,25 @@ Sections stacked vertically with dividers between (CPU, Memory, Disk, Temperatur
 - Bar under each disk row
 
 ### Processes Section
-(only if processes exist; sorted by CPU % desc, top 5)
+(only if processes exist; sorted by CPU % desc, top 3)
 - Heading: "Processes"
 - Per-process rows: name (left-aligned, fill) + CPU % (48px) + memory in GB (64px)
 
 ### Temperature Section
 (only if sensors expose temperature)
 - Heading: "Temperature"
-- Per-sensor rows: label (100px fixed) + fill space + temperature with level color
-- Shows all sensors; hidden if no sensors found
+- Sensors are grouped by device via `sensor_group(label)` (e.g., multiple "coretemp" sensors → one "CPU" group showing max temp)
+- Grouped rows: device name (100px fixed) + fill space + max temperature for that group, colored by level
+- Shows up to 4 hottest device groups (sorted descending by temperature); if more than 4 groups, displays only top 4
 
 ### Network Section
 - RX icon + rate + TX icon + rate (single left-aligned row, 8px spacing)
+
+### Scrollable Layout
+- The popup body (CPU, Memory, Disk, Processes, Temperature, Network sections) is wrapped in a `widget::scrollable` capped at 480px height.
+- The footer (divider + uptime + buttons) remains pinned below the scrollable area and is always visible.
+- Settings view: the header row (Settings title + Done button) is pinned; the settings rows scroll below in a 480px max-height container.
+- Right padding [0, 12, 0, 0] on the scrollable body ensures text doesn't overlap the scrollbar.
 
 ### Footer
 - Divider
