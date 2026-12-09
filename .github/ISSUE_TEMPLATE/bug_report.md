@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report a bug in cosmic-monitor
+about: Report a bug in cosmic-ext-applet-monitor
 ---
 
 ## Description
@@ -32,7 +32,7 @@ What actually happened.
 Run the applet outside the panel for detailed logs:
 
 ```sh
-RUST_LOG=debug cosmic-monitor
+RUST_LOG=debug cosmic-ext-applet-monitor
 ```
 
 Paste the output here (truncate if very long, focus on errors):

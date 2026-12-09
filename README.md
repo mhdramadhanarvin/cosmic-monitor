@@ -1,4 +1,4 @@
-# cosmic-monitor
+# cosmic-ext-applet-monitor
 
 Real-time system monitoring applet for COSMIC: CPU, memory, disk, temperature, and network usage at a glance.
 
@@ -27,31 +27,53 @@ Debian/Ubuntu one-liner:
 sudo apt install -y libxkbcommon-dev pkg-config libwayland-dev libinput-dev libudev-dev libseat-dev libgbm-dev libegl-dev
 ```
 
-Build and install:
+**Option 1: .deb or tarball** (recommended)
+
+Download from [GitHub Releases](https://github.com/mhdramadhanarvin/cosmic-monitor/releases):
 ```sh
-cargo build --release
-sudo install -Dm755 target/release/cosmic-monitor /usr/local/bin/cosmic-monitor
-sudo install -Dm644 res/dev.zanemy.CosmicMonitor.desktop /usr/local/share/applications/dev.zanemy.CosmicMonitor.desktop
+sudo apt install ./cosmic-ext-applet-monitor_0.2.0_amd64.deb
+killall cosmic-panel
 ```
 
-Enable: Settings → Desktop → Panel → Configure applets → add **Resource Monitor**. If not listed or after reinstall: `killall cosmic-panel`.
+For tarball: `tar xzf cosmic-ext-applet-monitor-*.tar.gz && cd cosmic-ext-applet-monitor-*/ && sudo just bin-src=. install && killall cosmic-panel`
+
+**Option 2: Build with just**
+```sh
+just build-release
+sudo just install
+killall cosmic-panel
+```
+
+Enable: Settings → Desktop → Panel → Configure applets → add **Resource Monitor**.
 
 ## Uninstall
 
 ```sh
-sudo rm /usr/local/bin/cosmic-monitor /usr/local/share/applications/dev.zanemy.CosmicMonitor.desktop
+sudo just uninstall
 killall cosmic-panel
 ```
 
+Or manually:
+```sh
+sudo rm /usr/local/bin/cosmic-ext-applet-monitor /usr/local/share/applications/dev.zanemy.CosmicMonitor.desktop
+killall cosmic-panel
+```
+
+## Upgrading from 0.1
+
+If upgrading from 0.1 (binary was `cosmic-monitor`), remove the old binary:
+```sh
+sudo rm /usr/local/bin/cosmic-monitor
+killall cosmic-panel
+```
+
+Then install v0.2.0 as above.
+
 ## Documentation
 
-| File | Contents |
-|------|----------|
-| [docs/USAGE.md](docs/USAGE.md) | Metrics, thresholds, troubleshooting, ideas |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Internals, extending |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Development workflow |
-| [CHANGELOG.md](CHANGELOG.md) | Version history |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community guidelines |
+- [USAGE.md](docs/USAGE.md) — Metrics, thresholds, troubleshooting
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md) — Internals, extending
+- [CHANGELOG.md](CHANGELOG.md) — Version history
 
 ## License
 

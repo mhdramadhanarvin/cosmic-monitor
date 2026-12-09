@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev pkg-config libwayland-dev libinput-dev libudev-dev libseat-dev libgbm-dev libegl-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb --no-build
+          dir="cosmic-ext-applet-monitor-${GITHUB_REF_NAME}"
+          mkdir "$dir"
+          cp target/release/cosmic-ext-applet-monitor res/dev.zanemy.CosmicMonitor.desktop justfile LICENSE README.md "$dir/"
+          tar czf "$dir-x86_64.tar.gz" "$dir"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" target/debian/*.deb cosmic-ext-applet-monitor-*.tar.gz --title "$GITHUB_REF_NAME" --generate-notes
