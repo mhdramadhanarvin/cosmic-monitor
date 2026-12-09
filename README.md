@@ -35,7 +35,7 @@ sudo apt install ./cosmic-ext-applet-monitor_0.2.0_amd64.deb
 killall cosmic-panel
 ```
 
-For tarball: `tar xzf cosmic-ext-applet-monitor-*.tar.gz && cd cosmic-ext-applet-monitor-*/ && sudo just bin-src=cosmic-ext-applet-monitor install && killall cosmic-panel`
+For tarball: `tar xzf cosmic-ext-applet-monitor-*.tar.gz && cd cosmic-ext-applet-monitor-*/ && sudo just bin-src=. install && killall cosmic-panel`
 
 **Option 2: Build with just**
 ```sh
