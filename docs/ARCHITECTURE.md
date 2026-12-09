@@ -165,8 +165,9 @@ Sections stacked vertically with dividers between (CPU, Memory, Disk, Temperatur
 ### Scrollable Layout
 - The popup body (CPU, Memory, Disk, Processes, Temperature, Network sections) is wrapped in a `widget::scrollable` capped at 480px height.
 - The footer (divider + uptime + buttons) remains pinned below the scrollable area and is always visible.
-- Settings view: the header row (Settings title + Done button) is pinned; the settings rows scroll below in a 480px max-height container.
-- Right padding [0, 12, 0, 0] on the scrollable body ensures text doesn't overlap the scrollbar.
+- Settings view: the header row (Settings title + Done button) is scrolled with settings rows in a 480px max-height container.
+- Scrollbar is embedded (not floating) via `.spacing(8)` on the scrollable, so it takes its own layout space and never overlaps content.
+- Both detail and settings views use 16px outer padding; spacing between header and content is 12px.
 
 ### Footer
 - Divider

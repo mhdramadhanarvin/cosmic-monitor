@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Temperature section groups sensors by device (CPU, GPU, NVMe, Wi-Fi, Battery, etc.), shows max per group, limited to 4 hottest devices.
 - Processes section now shows top 3 (was top 5) for compact popups.
 - Settings view: header row (Settings/Done button) pinned at top, settings scrollable below (480px max).
+- Popup scrollbar no longer overlaps content; settings view padded.
 
 ## [0.1.0] — 2026-12-08
 

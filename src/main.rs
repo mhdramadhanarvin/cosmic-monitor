@@ -686,12 +686,12 @@ impl cosmic::Application for App {
                                 .spacing(8);
 
                                 let col = widget::column![
-                                    header.padding([0, 16, 0, 16]),
-                                    widget::container(widget::scrollable(settings_body))
-                                        .max_height(480.0)
-                                        .padding([0, 12, 0, 0]),
+                                    header,
+                                    widget::container(widget::scrollable(settings_body).spacing(8))
+                                        .max_height(480.0),
                                 ]
-                                .spacing(0);
+                                .spacing(12)
+                                .padding(16);
                                 return Element::from(state.core.applet.popup_container(col))
                                     .map(cosmic::Action::App);
                             }
@@ -1008,7 +1008,8 @@ impl cosmic::Application for App {
 
                             // Popup: scrollable body, pinned footer
                             let popup_col = widget::column![
-                                widget::container(widget::scrollable(body)).max_height(480.0),
+                                widget::container(widget::scrollable(body).spacing(8))
+                                    .max_height(480.0),
                                 widget::divider::horizontal::light(),
                                 footer,
                             ]
